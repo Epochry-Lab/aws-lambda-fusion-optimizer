@@ -180,6 +180,38 @@ No step can begin because each one needs another step in the same loop to finish
 
 The validator walks dependency paths using depth-first search. It tracks completed steps and steps on the path currently being explored. Reaching a step already on the current path proves that the path loops back on itself.
 
+## Checkpoint 5: Fusion-chain detection
+
+Status: complete
+
+The fusion engine finds maximal chains of ordinary functions where every connection is one-to-one. Conditioned steps and branch boundaries are excluded from this first version.
+
+### Research basis
+
+The initial rule follows Lee et al., "Mitigating Cold Start Problem in Serverless Computing with Function Fusion" (Sensors, 2021, DOI `10.3390/s21248416`). The paper states that consecutive ordinary functions can be fused to remove the second function's cold-start and invocation delays. It also warns that fusing parallel work may increase response time by forcing parallel functions to run sequentially.
+
+The paper uses a richer model with execution times, cold-start latency, invocation latency, fan-out concurrency, nested workflows, and conditional branch probabilities. The current project schema does not contain those measurements yet. Therefore, this checkpoint implements only the part supported by our present data instead of claiming to reproduce the complete optimization algorithm.
+
+### Current safety rule
+
+Two adjacent steps can belong to the same fusion group only when:
+
+- The earlier step has exactly one dependent.
+- The later step has exactly one dependency.
+- Neither step has a condition.
+
+The engine keeps following that rule to produce a maximal group containing at least two steps.
+
+In plain language, fusion is currently allowed only on a single-lane road. The engine stops when the road splits, when roads merge, or when a condition acts like a traffic gate.
+
+### Why preserve branches?
+
+Two branches may run at the same time. Combining them into one normal function could make them run one after another. That may save a cold start but take longer overall. Until execution-time and concurrency data are modeled, preserving existing parallelism is the safer choice.
+
+### Current limitation
+
+The paper can decide whether some fan-outs and conditional branches are worth fusing by comparing latency saved against execution time added. This implementation cannot make that calculation yet. It reports only structurally safe sequential candidates.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -218,8 +250,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 2. **YAML file parsing** — complete.
 3. **Dependency graph construction** — complete.
 4. **Graph validation** — complete.
-5. **Fusion-chain detection** — next; find one safe sequential chain.
-6. **CLI integration** — allow the user to run optimization from the terminal.
+5. **Fusion-chain detection** — complete.
+6. **CLI integration** — next; allow the user to run optimization from the terminal.
 7. **Examples and end-to-end tests** — demonstrate and verify the complete flow.
 
 ## Glossary
@@ -259,6 +291,14 @@ A graph-walking method that follows one path as far as possible before returning
 ### Fusion
 
 Combining multiple Lambda functions into one function to potentially reduce call overhead, latency, and cost.
+
+### Fusion group
+
+A sequence of workflow steps selected to become one fused function.
+
+### Maximal chain
+
+A chain extended as far as the current safety rules allow. Adding the next step would cross a branch, merge, condition, or endpoint.
 
 ### Parser
 

@@ -1,2 +1,10 @@
 name: fanout
-steps: []
+steps:
+  - id: prepare
+    function: prepare-order
+  - id: charge
+    function: charge-payment
+    dependsOn: [prepare]
+  - id: notify
+    function: send-notification
+    dependsOn: [prepare]

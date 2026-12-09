@@ -1,2 +1,10 @@
 name: sequential
-steps: []
+steps:
+  - id: validate
+    function: validate-order
+  - id: charge
+    function: charge-payment
+    dependsOn: [validate]
+  - id: receipt
+    function: send-receipt
+    dependsOn: [charge]
