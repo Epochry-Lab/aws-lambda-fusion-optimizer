@@ -2,15 +2,25 @@ name: fanout
 defaults:
   coldStartMs: 100
   invocationMs: 15
+handoff: output-to-event
 steps:
   - id: prepare
     function: prepare-order
     executionMs: 40
+    source:
+      module: functions/prepare/index.js
+      export: handler
   - id: charge
     function: charge-payment
     executionMs: 80
+    source:
+      module: functions/charge/index.js
+      export: handler
     dependsOn: [prepare]
   - id: notify
     function: send-notification
     executionMs: 30
+    source:
+      module: functions/notify/index.js
+      export: handler
     dependsOn: [prepare]

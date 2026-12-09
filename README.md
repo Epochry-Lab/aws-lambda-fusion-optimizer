@@ -11,10 +11,14 @@ name: order-processing
 defaults:
   coldStartMs: 100
   invocationMs: 15
+handoff: output-to-event
 steps:
   - id: validate
     function: validate-order
     executionMs: 40
+    source:
+      module: functions/validate/index.js
+      export: handler
   - id: charge
     function: charge-payment
     executionMs: 80
@@ -29,6 +33,10 @@ steps:
 `coldStartMs` estimates the delay to prepare a cold Lambda instance. `invocationMs` estimates the delay between workflow-managed function calls. `executionMs` is the function's own running time. All timings use milliseconds and must be zero or greater.
 
 `dependsOn` defaults to an empty list. Graph-level rules such as unique IDs, existing dependencies, and cycle detection are handled after parsing.
+
+`source.module` identifies a local JavaScript module relative to a future source root, and `source.export` identifies its handler export. Source metadata is optional for analysis but will be required for code generation. The parser validates the metadata shape; it does not check file existence yet.
+
+With `handoff: output-to-event`, the original Lambda event goes to the first handler, and each handler's returned value becomes the next handler's event. The same Lambda context will be passed to every handler.
 
 ## Analyze a workflow
 
@@ -49,6 +57,11 @@ The output lists structurally safe sequential fusion candidates:
       "proposedFunctionName": "sequential-validate-receipt-fused",
       "steps": ["validate", "charge", "receipt"],
       "functions": ["validate-order", "charge-payment", "send-receipt"],
+      "sources": [
+        { "module": "functions/validate/index.js", "export": "handler" },
+        { "module": "functions/charge/index.js", "export": "handler" },
+        { "module": "functions/receipt/index.js", "export": "handler" }
+      ],
       "selectionReason": "Selected because the steps form an unconditional one-to-one chain.",
       "originalResponseMs": 495,
       "fusedResponseMs": 265,

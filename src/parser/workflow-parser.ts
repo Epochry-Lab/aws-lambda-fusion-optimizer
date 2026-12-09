@@ -2,10 +2,21 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { parse } from "yaml";
 
+const sourceHandlerSchema = z.object({
+  module: z.string().trim().min(1, "Source module path cannot be empty"),
+  export: z.string()
+    .trim()
+    .regex(
+      /^[A-Za-z_$][A-Za-z0-9_$]*$/,
+      "Source export must be a valid JavaScript identifier",
+    ),
+});
+
 export const workflowStepSchema = z.object({
   id: z.string().trim().min(1, "Step id cannot be empty"),
   function: z.string().trim().min(1, "Function name cannot be empty"),
   executionMs: z.number().finite().nonnegative(),
+  source: sourceHandlerSchema.optional(),
   dependsOn: z.array(z.string().trim().min(1)).default([]),
   condition: z.string().trim().min(1).optional(),
 });
@@ -16,6 +27,7 @@ export const workflowSchema = z.object({
     coldStartMs: z.number().finite().nonnegative(),
     invocationMs: z.number().finite().nonnegative(),
   }),
+  handoff: z.literal("output-to-event").default("output-to-event"),
   steps: z.array(workflowStepSchema).min(1, "Workflow must contain at least one step"),
 });
 

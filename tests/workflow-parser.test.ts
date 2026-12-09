@@ -20,6 +20,7 @@ describe("workflowSchema", () => {
     });
 
     expect(workflow.steps[0]?.dependsOn).toEqual([]);
+    expect(workflow.handoff).toBe("output-to-event");
   });
 
   it("rejects a workflow without steps", () => {
@@ -49,6 +50,7 @@ describe("parseWorkflowYaml", () => {
     expect(workflow).toEqual({
       name: "checkout",
       defaults: { coldStartMs: 100, invocationMs: 15 },
+      handoff: "output-to-event",
       steps: [
         {
           id: "validate",
@@ -86,6 +88,40 @@ describe("parseWorkflowYaml", () => {
             executionMs: 40
       `),
     ).toThrow("defaults.coldStartMs");
+  });
+
+  it("validates local source handler metadata", () => {
+    const workflow = parseWorkflowYaml(`
+      name: source-handler
+      defaults: { coldStartMs: 100, invocationMs: 15 }
+      handoff: output-to-event
+      steps:
+        - id: validate
+          function: validate-order
+          executionMs: 40
+          source:
+            module: functions/validate/index.js
+            export: handler
+    `);
+
+    expect(workflow.steps[0]?.source).toEqual({
+      module: "functions/validate/index.js",
+      export: "handler",
+    });
+  });
+
+  it("rejects an invalid source export name", () => {
+    expect(() => parseWorkflowYaml(`
+      name: invalid-source
+      defaults: { coldStartMs: 100, invocationMs: 15 }
+      steps:
+        - id: validate
+          function: validate-order
+          executionMs: 40
+          source:
+            module: functions/validate/index.js
+            export: not-a-valid-export
+    `)).toThrow("Source export must be a valid JavaScript identifier");
   });
 
   it("distinguishes invalid YAML syntax", () => {

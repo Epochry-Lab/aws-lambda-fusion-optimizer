@@ -25,6 +25,11 @@ describe("optimize command", () => {
         proposedFunctionName: "sequential-validate-receipt-fused",
         steps: ["validate", "charge", "receipt"],
         functions: ["validate-order", "charge-payment", "send-receipt"],
+        sources: [
+          { module: "functions/validate/index.js", export: "handler" },
+          { module: "functions/charge/index.js", export: "handler" },
+          { module: "functions/receipt/index.js", export: "handler" },
+        ],
         selectionReason:
           "Selected because the steps form an unconditional one-to-one chain.",
         originalResponseMs: 495,

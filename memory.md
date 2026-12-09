@@ -429,6 +429,54 @@ The top-level result includes `minimumImprovementPercent`. This records the acce
 
 This is planning metadata only. No source files, deployment packages, or AWS resources are generated yet.
 
+## Checkpoint 12: Source-handler and handoff contract
+
+Status: complete
+
+Workflow steps can now identify a local source module and the handler exported by that module:
+
+```yaml
+source:
+  module: functions/validate/index.js
+  export: handler
+```
+
+### Local module
+
+`source.module` is the module path relative to a source root that will be supplied to the future generator. The workflow parser validates that the text is non-empty but does not check whether the file exists yet.
+
+In plain language, the module path tells the generator which file contains the worker's code.
+
+### Handler export
+
+`source.export` identifies the function exported by that module. It must be a valid JavaScript identifier, such as `handler` or `processOrder`.
+
+In plain language, a module may contain several tools; the export name identifies the exact tool to call.
+
+### Output-to-event handoff
+
+The workflow explicitly uses:
+
+```yaml
+handoff: output-to-event
+```
+
+The first source handler receives the original Lambda event. Its return value becomes the event for the second handler, and the process repeats until the last handler returns the fused Lambda result. The same Lambda context object is passed to every handler.
+
+```text
+original event -> handler A -> output A -> handler B -> output B
+```
+
+In plain language, every worker hands its completed result directly to the next worker as the next job input.
+
+### Why is source metadata optional for now?
+
+Analysis and planning do not need source files. Keeping `source` optional allows the optimizer to analyze workflows before source code is available. The future generation command will reject an accepted group when any step lacks source metadata.
+
+### Current boundary
+
+No modules are loaded and no fused handler is produced in this checkpoint. File resolution, missing-export errors, and generated mediator code belong to the next checkpoint.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -474,7 +522,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 9. **Response-time estimation** — complete.
 10. **Fusion scoring** — complete.
 11. **Fusion planning** — complete.
-12. **Source-generation contract** — next; define how source handlers and data handoffs are represented before generating code.
+12. **Source-generation contract** — complete.
+13. **Fused handler generation** — next; resolve local modules and generate a sequential mediator handler.
 
 ## Glossary
 

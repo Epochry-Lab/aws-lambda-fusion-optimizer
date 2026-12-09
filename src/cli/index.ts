@@ -55,6 +55,7 @@ export function createProgram(
             proposedFunctionName: group.proposedFunctionName,
             steps: group.steps.map((step) => step.id),
             functions: group.steps.map((step) => step.function),
+            sources: group.steps.map((step) => step.source ?? null),
             selectionReason: group.selectionReason,
             originalResponseMs: group.originalResponseMs,
             fusedResponseMs: group.fusedResponseMs,
