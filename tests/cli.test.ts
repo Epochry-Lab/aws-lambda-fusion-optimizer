@@ -26,8 +26,44 @@ describe("optimize command", () => {
         originalResponseMs: 495,
         fusedResponseMs: 265,
         estimatedSavingsMs: 230,
+        estimatedImprovementPercent: 46.46,
       }],
     });
+  });
+
+  it("filters candidates below the requested improvement", async () => {
+    const output: string[] = [];
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+
+    await runCli([
+      "node",
+      "lambda-fusion",
+      "optimize",
+      workflowFile,
+      "--min-improvement",
+      "50",
+    ], {
+      writeOutput: (message) => output.push(message),
+      writeError: () => undefined,
+    });
+
+    expect(JSON.parse(output[0] ?? "").fusionGroups).toEqual([]);
+  });
+
+  it("rejects an invalid improvement threshold", async () => {
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+
+    await expect(runCli([
+      "node",
+      "lambda-fusion",
+      "optimize",
+      workflowFile,
+      "--min-improvement",
+      "101",
+    ], {
+      writeOutput: () => undefined,
+      writeError: () => undefined,
+    })).rejects.toThrow("Minimum improvement must be between 0 and 100");
   });
 
   it("reports workflow errors and sets a failing exit code", async () => {

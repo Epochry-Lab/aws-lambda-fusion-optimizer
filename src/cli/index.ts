@@ -30,11 +30,23 @@ export function createProgram(
     .command("optimize")
     .description("Analyze a workflow YAML file")
     .argument("<workflow-file>", "path to the workflow YAML file")
-    .action(async (workflowFile: string) => {
+    .option(
+      "--min-improvement <percent>",
+      "minimum estimated percentage improvement",
+      parseImprovementPercent,
+      0,
+    )
+    .action(async (
+      workflowFile: string,
+      options: { minImprovement: number },
+    ) => {
       try {
         const workflow = await parseWorkflowFile(workflowFile);
         const graph = new WorkflowGraph(workflow);
-        const groups = findFusionGroups(graph);
+        const groups = findFusionGroups(graph).filter(
+          (group) => group.estimatedImprovementPercent
+            >= options.minImprovement,
+        );
 
         dependencies.writeOutput(JSON.stringify({
           workflow: workflow.name,
@@ -44,6 +56,8 @@ export function createProgram(
             originalResponseMs: group.originalResponseMs,
             fusedResponseMs: group.fusedResponseMs,
             estimatedSavingsMs: group.estimatedSavingsMs,
+            estimatedImprovementPercent:
+              roundPercentage(group.estimatedImprovementPercent),
           })),
         }, null, 2));
       } catch (error) {
@@ -65,6 +79,20 @@ export async function runCli(
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function parseImprovementPercent(value: string): number {
+  const percent = Number(value);
+
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+    throw new Error("Minimum improvement must be between 0 and 100");
+  }
+
+  return percent;
+}
+
+function roundPercentage(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 if (require.main === module) {

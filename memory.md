@@ -355,6 +355,40 @@ In plain language, all three jobs still take 150 ms of actual work. Fusion remov
 
 These numbers are model estimates, not real benchmark measurements. They currently apply only to the sequential candidates selected by the conservative structural rules.
 
+## Checkpoint 10: Fusion scoring and filtering
+
+Status: complete
+
+Each fusion candidate now reports its estimated percentage improvement:
+
+$$
+Improvement\% = \frac{T_{original} - T_{fused}}{T_{original}} \times 100
+$$
+
+For the sequential example:
+
+$$
+\frac{495 - 265}{495} \times 100 \approx 46.46\%
+$$
+
+In plain language, the percentage describes how much of the original estimated response time fusion removes. Milliseconds show the absolute saving, while the percentage makes candidates of different sizes easier to compare.
+
+### Minimum-improvement filter
+
+The CLI accepts `--min-improvement <percent>`. Only candidates meeting or exceeding the threshold are printed. The default is 0%, preserving existing behavior.
+
+For example, a 50% threshold removes the 46.46% sequential candidate from the output:
+
+```text
+npm run dev -- optimize examples\sequential.yaml --min-improvement 50
+```
+
+The threshold must be a finite number from 0 through 100. Invalid input produces an explicit error rather than silently choosing a default.
+
+### Zero-duration edge case
+
+If the original estimate is zero, percentage improvement is defined as 0% to avoid division by zero. There is no response time to reduce in that case.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -398,7 +432,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 7. **Examples and end-to-end tests** — complete.
 8. **Workflow timing measurements** — complete.
 9. **Response-time estimation** — complete.
-10. **Fusion scoring** — next; calculate percentage improvement and configurable acceptance rules.
+10. **Fusion scoring** — complete.
+11. **Fusion planning** — next; give accepted candidates stable generated names and explain why they were selected.
 
 ## Glossary
 

@@ -117,6 +117,24 @@ describe("findFusionGroups", () => {
       originalResponseMs: 495,
       fusedResponseMs: 265,
       estimatedSavingsMs: 230,
+      estimatedImprovementPercent: 46.464646464646464,
     });
+  });
+
+  it("handles a zero-duration group without dividing by zero", () => {
+    const graph = new WorkflowGraph(parseWorkflowYaml(`
+      name: zero-duration
+      defaults: { coldStartMs: 0, invocationMs: 0 }
+      steps:
+        - id: first
+          function: first-function
+          executionMs: 0
+        - id: second
+          function: second-function
+          executionMs: 0
+          dependsOn: [first]
+    `));
+
+    expect(findFusionGroups(graph)[0]?.estimatedImprovementPercent).toBe(0);
   });
 });

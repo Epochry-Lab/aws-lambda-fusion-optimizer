@@ -6,6 +6,7 @@ export interface FusionGroup {
   readonly originalResponseMs: number;
   readonly fusedResponseMs: number;
   readonly estimatedSavingsMs: number;
+  readonly estimatedImprovementPercent: number;
 }
 
 export function findFusionGroups(graph: WorkflowGraph): FusionGroup[] {
@@ -70,11 +71,16 @@ function createFusionGroup(
   const originalResponseMs = executionMs
     + (steps.length * perInvocationOverheadMs);
   const fusedResponseMs = executionMs + perInvocationOverheadMs;
+  const estimatedSavingsMs = originalResponseMs - fusedResponseMs;
+  const estimatedImprovementPercent = originalResponseMs === 0
+    ? 0
+    : (estimatedSavingsMs / originalResponseMs) * 100;
 
   return {
     steps,
     originalResponseMs,
     fusedResponseMs,
-    estimatedSavingsMs: originalResponseMs - fusedResponseMs,
+    estimatedSavingsMs,
+    estimatedImprovementPercent,
   };
 }
