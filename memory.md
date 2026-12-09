@@ -1,0 +1,192 @@
+# Project Memory
+
+This document records important concepts, decisions, and progress for the AWS Lambda Fusion Optimizer. It should be updated after each approved checkpoint.
+
+## Project goal
+
+The project reads a workflow made of AWS Lambda functions, studies how those functions depend on one another, and identifies functions that may be safely combined.
+
+In plain language, several small Lambda functions may currently call one another in a fixed sequence. Every call can add network delay and cost. If compatible functions are combined into one larger function, some of that overhead may be removed.
+
+The optimizer must preserve the original workflow behavior. It should not combine functions when doing so could change branching, conditions, or execution order.
+
+## Planned data flow
+
+```text
+YAML file
+  -> YAML parser
+  -> workflow schema validation
+  -> dependency graph
+  -> fusion optimizer
+  -> optimization result
+  -> generated code or deployment plan
+```
+
+In plain language:
+
+1. The user describes a workflow in a YAML file.
+2. The parser turns that text into data the program can use.
+3. The schema checks that the data has the required shape.
+4. The graph represents which functions must run before others.
+5. The optimizer searches for functions that can be safely combined.
+6. Later stages generate or deploy the optimized workflow.
+
+## Checkpoint 1: Workflow schema
+
+Status: complete
+
+The workflow schema is defined in `src/parser/workflow-parser.ts` with Zod.
+
+### What is a schema?
+
+A schema is a set of rules describing valid input. It is similar to a form that says which fields are required and what kind of answer each field accepts.
+
+For this project, a workflow must have:
+
+- A non-empty `name`.
+- At least one item in `steps`.
+
+Each step must have:
+
+- A non-empty `id` that identifies the step.
+- A non-empty `function` naming the Lambda function.
+- A `dependsOn` list, which defaults to an empty list.
+- An optional `condition` describing when the step should run.
+
+### Where is the schema used?
+
+The schema is used immediately after YAML is parsed. Invalid data is rejected before it reaches the graph or optimizer.
+
+```text
+YAML text -> ordinary JavaScript data -> Zod schema -> trusted Workflow
+```
+
+In plain language, the schema is a security guard at the entrance. It checks that the workflow has the expected pieces before allowing it into the rest of the application.
+
+### Why use Zod?
+
+Zod provides both runtime validation and TypeScript types from one definition.
+
+- Runtime validation checks real YAML input while the application is running.
+- TypeScript types help detect programming mistakes while developing the application.
+- Keeping both in one definition reduces the chance that the validation rules and code types disagree.
+
+### What the schema does not validate
+
+The schema validates the shape of one workflow and its fields. It does not yet compare steps with one another.
+
+The graph-validation checkpoint will handle:
+
+- Duplicate step IDs.
+- Dependencies that refer to missing steps.
+- Steps that depend on themselves.
+- Dependency cycles.
+
+These rules belong to the graph stage because they describe relationships between multiple steps rather than the shape of one field.
+
+## Checkpoint 2: YAML file parsing
+
+Status: complete
+
+The parser now accepts either YAML text through `parseWorkflowYaml` or a file path through `parseWorkflowFile`.
+
+### How parsing works
+
+```text
+File path -> read text -> YAML.parse -> unknown data -> Zod schema -> Workflow
+```
+
+In plain language, reading YAML is like translating a written form into an object the program can inspect. Translation alone does not prove that the form is complete, so the translated value is still treated as unknown until the schema approves it.
+
+### Why are parsing and validation both needed?
+
+YAML parsing checks grammar. For example, it detects an unclosed list. Schema validation checks meaning and required fields. For example, it detects a step with no Lambda function name.
+
+The parser reports these as different messages:
+
+- `Workflow contains invalid YAML` means the YAML text cannot be translated.
+- `Workflow has invalid fields` means translation worked, but the resulting data broke the workflow contract.
+
+### Why does the file function return a Promise?
+
+Reading a file involves waiting on the operating system. `parseWorkflowFile` is asynchronous and returns a Promise so the program can wait without blocking other work.
+
+## Technical decisions
+
+### Use YAML for workflow input
+
+YAML is readable and convenient for describing structured workflows. The `yaml` package will convert YAML text into JavaScript data.
+
+### Validate input with Zod
+
+Untrusted parsed data must pass the Zod workflow schema before downstream components use it.
+
+### Keep parsing and graph validation separate
+
+Parsing answers, "Can this file be read and does it have the expected fields?"
+
+Graph validation answers, "Do these steps form a valid dependency structure?"
+
+Keeping those responsibilities separate makes errors easier to understand and each module easier to test.
+
+### Use TypeScript 5.9
+
+The project initially installed TypeScript 7.0.2. It was changed to the stable 5.9 line because the current `ts-jest` version does not support the TypeScript 7 compiler API.
+
+### Work in human-reviewed checkpoints
+
+Implementation is divided into small checkpoints. After each checkpoint:
+
+1. Explain the concept and decisions.
+2. Show what changed.
+3. Run focused tests and type checking.
+4. Update this document.
+5. Wait for approval before starting the next checkpoint.
+
+## Checkpoint plan
+
+1. **Workflow schema** — complete.
+2. **YAML file parsing** — complete.
+3. **Dependency graph construction** — next; represent steps and their connections.
+4. **Graph validation** — detect missing dependencies, duplicate IDs, self-dependencies, and cycles.
+5. **Fusion-chain detection** — find one safe sequential chain.
+6. **CLI integration** — allow the user to run optimization from the terminal.
+7. **Examples and end-to-end tests** — demonstrate and verify the complete flow.
+
+## Glossary
+
+### AWS Lambda
+
+A cloud service that runs a function when requested without requiring the user to manage a server.
+
+### Workflow
+
+A group of steps describing which functions run and the order in which they run.
+
+### Dependency
+
+A rule that one step must finish before another step can start.
+
+### Dependency graph
+
+A map of workflow steps and their dependency connections. Each step is a node, and each dependency is an edge.
+
+### Fusion
+
+Combining multiple Lambda functions into one function to potentially reduce call overhead, latency, and cost.
+
+### Parser
+
+Code that reads text in a particular format and converts it into data the application can process.
+
+### Promise
+
+A JavaScript object representing work that will finish later. Code can use `await` to pause that operation until the result is available.
+
+### Runtime validation
+
+Checking actual input while the program is running rather than only checking source code during development.
+
+### TypeScript type
+
+A development-time description of what kind of value the code expects. Types help catch mistakes before running the program.

@@ -1,0 +1,4 @@
+name: minimal-workflow
+steps:
+  - id: first
+    function: first-function

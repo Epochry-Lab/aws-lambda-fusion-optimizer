@@ -1,1 +1,58 @@
-export {};
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+import { parse } from "yaml";
+
+export const workflowStepSchema = z.object({
+  id: z.string().trim().min(1, "Step id cannot be empty"),
+  function: z.string().trim().min(1, "Function name cannot be empty"),
+  dependsOn: z.array(z.string().trim().min(1)).default([]),
+  condition: z.string().trim().min(1).optional(),
+});
+
+export const workflowSchema = z.object({
+  name: z.string().trim().min(1, "Workflow name cannot be empty"),
+  steps: z.array(workflowStepSchema).min(1, "Workflow must contain at least one step"),
+});
+
+export type WorkflowStep = z.infer<typeof workflowStepSchema>;
+export type Workflow = z.infer<typeof workflowSchema>;
+
+export class WorkflowValidationError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "WorkflowValidationError";
+  }
+}
+
+export function parseWorkflowYaml(source: string): Workflow {
+  let value: unknown;
+
+  try {
+    value = parse(source);
+  } catch (error) {
+    throw new WorkflowValidationError(
+      `Workflow contains invalid YAML: ${getErrorMessage(error)}`,
+      { cause: error },
+    );
+  }
+
+  const result = workflowSchema.safeParse(value);
+
+  if (!result.success) {
+    throw new WorkflowValidationError(
+      `Workflow has invalid fields:\n${z.prettifyError(result.error)}`,
+      { cause: result.error },
+    );
+  }
+
+  return result.data;
+}
+
+export async function parseWorkflowFile(filePath: string): Promise<Workflow> {
+  const source = await readFile(filePath, "utf8");
+  return parseWorkflowYaml(source);
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
