@@ -1,10 +1,16 @@
 name: fanout
+defaults:
+  coldStartMs: 100
+  invocationMs: 15
 steps:
   - id: prepare
     function: prepare-order
+    executionMs: 40
   - id: charge
     function: charge-payment
+    executionMs: 80
     dependsOn: [prepare]
   - id: notify
     function: send-notification
+    executionMs: 30
     dependsOn: [prepare]

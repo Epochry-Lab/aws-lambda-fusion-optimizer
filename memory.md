@@ -264,6 +264,42 @@ In plain language, these examples act like three driving tests: a clear single-l
 
 Unit tests check one class or function at a time. End-to-end tests check that real files can pass through all implemented layers together. They catch integration errors such as mismatched formats, incorrect paths, or modules that work alone but not as a pipeline.
 
+## Checkpoint 8: Workflow timing measurements
+
+Status: complete
+
+The workflow format now records the measurements needed for later latency estimates.
+
+### `executionMs`
+
+Each step has its own execution time. This is the time spent running the function's application code. It does not include waiting for Lambda to start or waiting for the workflow service to invoke the function.
+
+In plain language, this is the time the worker spends doing the actual job.
+
+### `coldStartMs`
+
+This workflow default estimates the extra delay when the cloud platform must prepare a new Lambda environment before running a function.
+
+In plain language, this is the time required to open and prepare the workshop before work begins.
+
+### `invocationMs`
+
+This workflow default estimates the delay between separate function calls, including workflow orchestration and passing data to the next function.
+
+In plain language, this is the handoff time between two workers.
+
+### Why are cold-start and invocation timings workflow defaults?
+
+This first model assumes the same platform-level delays for every function, matching the simplifying assumption used in the referenced paper. Function execution time remains step-specific because different functions perform different amounts of work.
+
+### Why require non-negative finite numbers?
+
+Time cannot be negative, and values such as infinity cannot produce meaningful response-time estimates. The schema rejects those values before optimization begins.
+
+### Current boundary
+
+This checkpoint records and validates measurements only. The next checkpoint will define and test the equations that use them.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -305,6 +341,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 5. **Fusion-chain detection** — complete.
 6. **CLI integration** — complete.
 7. **Examples and end-to-end tests** — complete.
+8. **Workflow timing measurements** — complete.
+9. **Response-time estimation** — next; calculate original and fused latency for sequential candidates.
 
 ## Glossary
 

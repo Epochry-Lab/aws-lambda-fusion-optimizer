@@ -1,10 +1,16 @@
 name: sequential
+defaults:
+  coldStartMs: 100
+  invocationMs: 15
 steps:
   - id: validate
     function: validate-order
+    executionMs: 40
   - id: charge
     function: charge-payment
+    executionMs: 80
     dependsOn: [validate]
   - id: receipt
     function: send-receipt
+    executionMs: 30
     dependsOn: [charge]

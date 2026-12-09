@@ -1,11 +1,17 @@
 name: conditional
+defaults:
+  coldStartMs: 100
+  invocationMs: 15
 steps:
   - id: validate
     function: validate-order
+    executionMs: 40
   - id: charge
     function: charge-payment
+    executionMs: 80
     dependsOn: [validate]
     condition: order.approved
   - id: receipt
     function: send-receipt
+    executionMs: 30
     dependsOn: [charge]

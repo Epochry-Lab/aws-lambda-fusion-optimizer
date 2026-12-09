@@ -8,19 +8,27 @@ Each workflow has a name and at least one step. A step identifies the Lambda fun
 
 ```yaml
 name: order-processing
+defaults:
+  coldStartMs: 100
+  invocationMs: 15
 steps:
   - id: validate
     function: validate-order
+    executionMs: 40
   - id: charge
     function: charge-payment
+    executionMs: 80
     dependsOn: [validate]
   - id: notify
     function: send-notification
+    executionMs: 30
     dependsOn: [charge]
     condition: payment.status == "approved"
 ```
 
-`dependsOn` defaults to an empty list. Graph-level rules such as unique IDs, existing dependencies, and cycle detection are handled in later stages.
+`coldStartMs` estimates the delay to prepare a cold Lambda instance. `invocationMs` estimates the delay between workflow-managed function calls. `executionMs` is the function's own running time. All timings use milliseconds and must be zero or greater.
+
+`dependsOn` defaults to an empty list. Graph-level rules such as unique IDs, existing dependencies, and cycle detection are handled after parsing.
 
 ## Analyze a workflow
 

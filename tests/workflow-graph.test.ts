@@ -7,14 +7,18 @@ import { parseWorkflowYaml } from "../src/parser/workflow-parser";
 describe("WorkflowGraph", () => {
   const workflow = parseWorkflowYaml(`
     name: checkout
+    defaults: { coldStartMs: 100, invocationMs: 15 }
     steps:
       - id: validate
         function: validate-order
+        executionMs: 40
       - id: charge
         function: charge-payment
+        executionMs: 80
         dependsOn: [validate]
       - id: receipt
         function: send-receipt
+        executionMs: 30
         dependsOn: [charge]
   `);
 
@@ -45,11 +49,14 @@ describe("WorkflowGraph validation", () => {
   it("rejects duplicate step IDs", () => {
     const workflow = parseWorkflowYaml(`
       name: duplicate
+      defaults: { coldStartMs: 100, invocationMs: 15 }
       steps:
         - id: repeated
           function: first-function
+          executionMs: 10
         - id: repeated
           function: second-function
+          executionMs: 20
     `);
 
     expect(() => new WorkflowGraph(workflow))
@@ -59,9 +66,11 @@ describe("WorkflowGraph validation", () => {
   it("rejects dependencies that do not exist", () => {
     const workflow = parseWorkflowYaml(`
       name: missing
+      defaults: { coldStartMs: 100, invocationMs: 15 }
       steps:
         - id: charge
           function: charge-payment
+          executionMs: 80
           dependsOn: [validate]
     `);
 
@@ -72,9 +81,11 @@ describe("WorkflowGraph validation", () => {
   it("rejects a step that depends on itself", () => {
     const workflow = parseWorkflowYaml(`
       name: self-dependency
+      defaults: { coldStartMs: 100, invocationMs: 15 }
       steps:
         - id: validate
           function: validate-order
+          executionMs: 40
           dependsOn: [validate]
     `);
 
@@ -85,15 +96,19 @@ describe("WorkflowGraph validation", () => {
   it("rejects dependency cycles and shows the cycle path", () => {
     const workflow = parseWorkflowYaml(`
       name: cycle
+      defaults: { coldStartMs: 100, invocationMs: 15 }
       steps:
         - id: prepare
           function: prepare-order
+          executionMs: 40
           dependsOn: [deliver]
         - id: charge
           function: charge-payment
+          executionMs: 80
           dependsOn: [prepare]
         - id: deliver
           function: deliver-order
+          executionMs: 30
           dependsOn: [charge]
     `);
 

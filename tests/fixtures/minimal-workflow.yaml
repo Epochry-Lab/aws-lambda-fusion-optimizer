@@ -1,4 +1,8 @@
 name: minimal-workflow
+defaults:
+  coldStartMs: 100
+  invocationMs: 15
 steps:
   - id: first
     function: first-function
+    executionMs: 40

@@ -13,14 +13,18 @@ describe("findFusionGroups", () => {
   it("finds a maximal sequential function chain", () => {
     expect(findGroupIds(`
       name: sequential
+      defaults: { coldStartMs: 100, invocationMs: 15 }
       steps:
         - id: validate
           function: validate-order
+          executionMs: 40
         - id: charge
           function: charge-payment
+          executionMs: 80
           dependsOn: [validate]
         - id: receipt
           function: send-receipt
+          executionMs: 30
           dependsOn: [charge]
     `)).toEqual([["validate", "charge", "receipt"]]);
   });
@@ -28,14 +32,18 @@ describe("findFusionGroups", () => {
   it("stops before a fan-out to preserve parallelism", () => {
     expect(findGroupIds(`
       name: fanout
+      defaults: { coldStartMs: 100, invocationMs: 15 }
       steps:
         - id: prepare
           function: prepare-order
+          executionMs: 40
         - id: charge
           function: charge-payment
+          executionMs: 80
           dependsOn: [prepare]
         - id: notify
           function: send-notification
+          executionMs: 30
           dependsOn: [prepare]
     `)).toEqual([]);
   });
@@ -43,20 +51,26 @@ describe("findFusionGroups", () => {
   it("starts a new group after independent fan-out branches rejoin", () => {
     expect(findGroupIds(`
       name: fanout-and-join
+      defaults: { coldStartMs: 100, invocationMs: 15 }
       steps:
         - id: prepare
           function: prepare-order
+          executionMs: 40
         - id: charge
           function: charge-payment
+          executionMs: 80
           dependsOn: [prepare]
         - id: notify
           function: send-notification
+          executionMs: 30
           dependsOn: [prepare]
         - id: collect
           function: collect-results
+          executionMs: 25
           dependsOn: [charge, notify]
         - id: archive
           function: archive-order
+          executionMs: 20
           dependsOn: [collect]
     `)).toEqual([["collect", "archive"]]);
   });
@@ -64,15 +78,19 @@ describe("findFusionGroups", () => {
   it("does not fuse across conditioned steps", () => {
     expect(findGroupIds(`
       name: conditional
+      defaults: { coldStartMs: 100, invocationMs: 15 }
       steps:
         - id: validate
           function: validate-order
+          executionMs: 40
         - id: charge
           function: charge-payment
+          executionMs: 80
           dependsOn: [validate]
           condition: order.approved
         - id: receipt
           function: send-receipt
+          executionMs: 30
           dependsOn: [charge]
     `)).toEqual([]);
   });

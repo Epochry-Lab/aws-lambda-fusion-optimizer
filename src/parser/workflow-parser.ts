@@ -5,12 +5,17 @@ import { parse } from "yaml";
 export const workflowStepSchema = z.object({
   id: z.string().trim().min(1, "Step id cannot be empty"),
   function: z.string().trim().min(1, "Function name cannot be empty"),
+  executionMs: z.number().finite().nonnegative(),
   dependsOn: z.array(z.string().trim().min(1)).default([]),
   condition: z.string().trim().min(1).optional(),
 });
 
 export const workflowSchema = z.object({
   name: z.string().trim().min(1, "Workflow name cannot be empty"),
+  defaults: z.object({
+    coldStartMs: z.number().finite().nonnegative(),
+    invocationMs: z.number().finite().nonnegative(),
+  }),
   steps: z.array(workflowStepSchema).min(1, "Workflow must contain at least one step"),
 });
 

@@ -11,7 +11,12 @@ describe("workflowSchema", () => {
   it("accepts a workflow and supplies an empty dependency list", () => {
     const workflow = workflowSchema.parse({
       name: "order-processing",
-      steps: [{ id: "validate", function: "validate-order" }],
+      defaults: { coldStartMs: 100, invocationMs: 15 },
+      steps: [{
+        id: "validate",
+        function: "validate-order",
+        executionMs: 40,
+      }],
     });
 
     expect(workflow.steps[0]?.dependsOn).toEqual([]);
@@ -20,6 +25,7 @@ describe("workflowSchema", () => {
   it("rejects a workflow without steps", () => {
     const result = workflowSchema.safeParse({
       name: "empty-workflow",
+      defaults: { coldStartMs: 100, invocationMs: 15 },
       steps: [],
     });
 
@@ -31,15 +37,25 @@ describe("parseWorkflowYaml", () => {
   it("turns valid YAML text into a validated workflow", () => {
     const workflow = parseWorkflowYaml(`
       name: checkout
+      defaults:
+        coldStartMs: 100
+        invocationMs: 15
       steps:
         - id: validate
           function: validate-order
+          executionMs: 40
     `);
 
     expect(workflow).toEqual({
       name: "checkout",
+      defaults: { coldStartMs: 100, invocationMs: 15 },
       steps: [
-        { id: "validate", function: "validate-order", dependsOn: [] },
+        {
+          id: "validate",
+          function: "validate-order",
+          executionMs: 40,
+          dependsOn: [],
+        },
       ],
     });
   });
@@ -48,10 +64,28 @@ describe("parseWorkflowYaml", () => {
     expect(() =>
       parseWorkflowYaml(`
         name: checkout
+        defaults:
+          coldStartMs: 100
+          invocationMs: 15
         steps:
           - id: validate
       `),
     ).toThrow("steps[0].function");
+  });
+
+  it("rejects negative timing measurements", () => {
+    expect(() =>
+      parseWorkflowYaml(`
+        name: invalid-timing
+        defaults:
+          coldStartMs: -1
+          invocationMs: 15
+        steps:
+          - id: validate
+            function: validate-order
+            executionMs: 40
+      `),
+    ).toThrow("defaults.coldStartMs");
   });
 
   it("distinguishes invalid YAML syntax", () => {
