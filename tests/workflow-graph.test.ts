@@ -1,4 +1,7 @@
-import { WorkflowGraph } from "../src/graph/workflow-graph";
+import {
+  WorkflowGraph,
+  WorkflowGraphError,
+} from "../src/graph/workflow-graph";
 import { parseWorkflowYaml } from "../src/parser/workflow-parser";
 
 describe("WorkflowGraph", () => {
@@ -35,5 +38,67 @@ describe("WorkflowGraph", () => {
   it("returns empty connections for a missing step", () => {
     expect(graph.getDependencies("missing")).toEqual([]);
     expect(graph.getDependents("missing")).toEqual([]);
+  });
+});
+
+describe("WorkflowGraph validation", () => {
+  it("rejects duplicate step IDs", () => {
+    const workflow = parseWorkflowYaml(`
+      name: duplicate
+      steps:
+        - id: repeated
+          function: first-function
+        - id: repeated
+          function: second-function
+    `);
+
+    expect(() => new WorkflowGraph(workflow))
+      .toThrow('Duplicate step ID: "repeated"');
+  });
+
+  it("rejects dependencies that do not exist", () => {
+    const workflow = parseWorkflowYaml(`
+      name: missing
+      steps:
+        - id: charge
+          function: charge-payment
+          dependsOn: [validate]
+    `);
+
+    expect(() => new WorkflowGraph(workflow))
+      .toThrow('Step "charge" depends on missing step "validate"');
+  });
+
+  it("rejects a step that depends on itself", () => {
+    const workflow = parseWorkflowYaml(`
+      name: self-dependency
+      steps:
+        - id: validate
+          function: validate-order
+          dependsOn: [validate]
+    `);
+
+    expect(() => new WorkflowGraph(workflow))
+      .toThrow('Step "validate" cannot depend on itself');
+  });
+
+  it("rejects dependency cycles and shows the cycle path", () => {
+    const workflow = parseWorkflowYaml(`
+      name: cycle
+      steps:
+        - id: prepare
+          function: prepare-order
+          dependsOn: [deliver]
+        - id: charge
+          function: charge-payment
+          dependsOn: [prepare]
+        - id: deliver
+          function: deliver-order
+          dependsOn: [charge]
+    `);
+
+    expect(() => new WorkflowGraph(workflow))
+      .toThrow("Dependency cycle detected: prepare -> deliver -> charge -> prepare");
+    expect(() => new WorkflowGraph(workflow)).toThrow(WorkflowGraphError);
   });
 });

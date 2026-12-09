@@ -145,6 +145,41 @@ The workflow file directly stores dependencies, such as `charge depends on valid
 
 This checkpoint constructs the graph but does not decide whether every connection is valid. Invalid relationships are handled in checkpoint 4.
 
+## Checkpoint 4: Graph validation
+
+Status: complete
+
+The `WorkflowGraph` constructor now validates relationships before building its lookup maps. Invalid workflows throw a `WorkflowGraphError` with a message that identifies the problem.
+
+### Why validate before building the graph?
+
+The graph uses step IDs as map keys. If two steps share an ID, one could silently replace the other. A missing dependency would create an arrow pointing nowhere. Validating first prevents the application from building and using a misleading map.
+
+In plain language, the program checks the route instructions before drawing the route map.
+
+### Rules checked
+
+- Every step ID must be unique.
+- Every dependency must refer to an existing step.
+- A step cannot depend on itself.
+- Dependencies cannot form a cycle.
+
+### What is a dependency cycle?
+
+A cycle means a group of steps waits forever:
+
+```text
+prepare waits for deliver
+deliver waits for charge
+charge waits for prepare
+```
+
+No step can begin because each one needs another step in the same loop to finish first. The error includes the path, such as `prepare -> deliver -> charge -> prepare`, to help the user repair the workflow.
+
+### How cycle detection works
+
+The validator walks dependency paths using depth-first search. It tracks completed steps and steps on the path currently being explored. Reaching a step already on the current path proves that the path loops back on itself.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -182,8 +217,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 1. **Workflow schema** — complete.
 2. **YAML file parsing** — complete.
 3. **Dependency graph construction** — complete.
-4. **Graph validation** — next; detect missing dependencies, duplicate IDs, self-dependencies, and cycles.
-5. **Fusion-chain detection** — find one safe sequential chain.
+4. **Graph validation** — complete.
+5. **Fusion-chain detection** — next; find one safe sequential chain.
 6. **CLI integration** — allow the user to run optimization from the terminal.
 7. **Examples and end-to-end tests** — demonstrate and verify the complete flow.
 
@@ -212,6 +247,14 @@ One item in a graph. A node represents one workflow step in this project.
 ### Edge
 
 A connection between two graph nodes. An edge represents a dependency in this project.
+
+### Cycle
+
+A dependency path that eventually returns to a step already on the same path. Cycles make execution impossible because the involved steps wait for one another.
+
+### Depth-first search
+
+A graph-walking method that follows one path as far as possible before returning to try another path.
 
 ### Fusion
 
