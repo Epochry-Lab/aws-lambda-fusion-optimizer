@@ -45,3 +45,27 @@ The output lists structurally safe sequential fusion candidates:
 ```
 
 The current optimizer preserves fan-out, merges, and conditioned steps. It does not yet use execution-time measurements or generate fused Lambda source code.
+
+## Examples
+
+| File | Structure | Expected result |
+|---|---|---|
+| `examples\sequential.yaml` | Three one-to-one steps | One fusion group containing all three steps |
+| `examples\fanout.yaml` | One step splits into two branches | No fusion groups; parallelism is preserved |
+| `examples\conditional.yaml` | A conditioned middle step | No fusion groups; condition boundaries are preserved |
+
+Try each example:
+
+```powershell
+npm run dev -- optimize examples\sequential.yaml
+npm run dev -- optimize examples\fanout.yaml
+npm run dev -- optimize examples\conditional.yaml
+```
+
+## Validation
+
+```powershell
+npm test -- --runInBand
+npm run typecheck
+npm run build
+```

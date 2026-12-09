@@ -242,6 +242,28 @@ Parsing and graph errors are printed to standard error, and the process sets exi
 
 The paper authors' `AWS-Lambda-Fusion-Automation` repository was reviewed as research prior art. It uses a richer nested chain format and generates deployable fused Lambda code. This project will keep its current flat DAG architecture and will not copy or become schema-compatible with that repository. Useful concepts may be adopted independently in future checkpoints when required by this project's scope.
 
+## Checkpoint 7: Examples and end-to-end tests
+
+Status: complete
+
+Every example file now runs through the same complete analysis pipeline used by the CLI:
+
+```text
+read file -> parse YAML -> validate schema -> build graph -> validate graph -> detect fusion groups
+```
+
+### What each example teaches
+
+- `sequential.yaml` demonstrates the positive case. Its three one-to-one steps form one maximal fusion group.
+- `fanout.yaml` demonstrates preserved parallelism. The optimizer returns no fusion group because one step splits into two dependents.
+- `conditional.yaml` demonstrates a condition boundary. The optimizer returns no fusion group because the chain cannot cross a conditioned step.
+
+In plain language, these examples act like three driving tests: a clear single-lane road, a fork in the road, and a controlled gate. The optimizer proceeds only on the clear single-lane road.
+
+### Why test examples separately from small unit tests?
+
+Unit tests check one class or function at a time. End-to-end tests check that real files can pass through all implemented layers together. They catch integration errors such as mismatched formats, incorrect paths, or modules that work alone but not as a pipeline.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -282,7 +304,7 @@ Implementation is divided into small checkpoints. After each checkpoint:
 4. **Graph validation** — complete.
 5. **Fusion-chain detection** — complete.
 6. **CLI integration** — complete.
-7. **Examples and end-to-end tests** — next; demonstrate and verify the complete flow.
+7. **Examples and end-to-end tests** — complete.
 
 ## Glossary
 
@@ -353,3 +375,7 @@ Command-line interface. It lets a user operate the program by entering commands 
 ### Exit code
 
 A number a process returns when it finishes. Zero normally means success, while a non-zero value means failure.
+
+### End-to-end test
+
+A test that exercises the complete implemented flow from input to final output instead of testing one component in isolation.
