@@ -212,6 +212,36 @@ Two branches may run at the same time. Combining them into one normal function c
 
 The paper can decide whether some fan-outs and conditional branches are worth fusing by comparing latency saved against execution time added. This implementation cannot make that calculation yet. It reports only structurally safe sequential candidates.
 
+## Checkpoint 6: CLI integration
+
+Status: complete
+
+The `optimize` command connects the implemented pipeline:
+
+```text
+workflow file -> parser -> graph validation -> fusion detection -> JSON output
+```
+
+Run it during development with:
+
+```text
+npm run dev -- optimize examples\sequential.yaml
+```
+
+In plain language, the CLI is the project's front desk. It accepts the file path from the terminal, sends the workflow through each internal stage, and prints the result for the user.
+
+### Why output JSON?
+
+JSON is readable by people and easy for scripts, build pipelines, or future tools to process. The result includes step IDs for understanding the workflow and function names for later code generation.
+
+### Error behavior
+
+Parsing and graph errors are printed to standard error, and the process sets exit code `1`. A failing exit code tells shells and CI systems that optimization did not succeed.
+
+### Reference implementation decision
+
+The paper authors' `AWS-Lambda-Fusion-Automation` repository was reviewed as research prior art. It uses a richer nested chain format and generates deployable fused Lambda code. This project will keep its current flat DAG architecture and will not copy or become schema-compatible with that repository. Useful concepts may be adopted independently in future checkpoints when required by this project's scope.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -251,8 +281,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 3. **Dependency graph construction** — complete.
 4. **Graph validation** — complete.
 5. **Fusion-chain detection** — complete.
-6. **CLI integration** — next; allow the user to run optimization from the terminal.
-7. **Examples and end-to-end tests** — demonstrate and verify the complete flow.
+6. **CLI integration** — complete.
+7. **Examples and end-to-end tests** — next; demonstrate and verify the complete flow.
 
 ## Glossary
 
@@ -315,3 +345,11 @@ Checking actual input while the program is running rather than only checking sou
 ### TypeScript type
 
 A development-time description of what kind of value the code expects. Types help catch mistakes before running the program.
+
+### CLI
+
+Command-line interface. It lets a user operate the program by entering commands in a terminal.
+
+### Exit code
+
+A number a process returns when it finishes. Zero normally means success, while a non-zero value means failure.

@@ -21,3 +21,27 @@ steps:
 ```
 
 `dependsOn` defaults to an empty list. Graph-level rules such as unique IDs, existing dependencies, and cycle detection are handled in later stages.
+
+## Analyze a workflow
+
+Run the CLI directly during development:
+
+```powershell
+npm run dev -- optimize examples\sequential.yaml
+```
+
+The output lists structurally safe sequential fusion candidates:
+
+```json
+{
+  "workflow": "sequential",
+  "fusionGroups": [
+    {
+      "steps": ["validate", "charge", "receipt"],
+      "functions": ["validate-order", "charge-payment", "send-receipt"]
+    }
+  ]
+}
+```
+
+The current optimizer preserves fan-out, merges, and conditioned steps. It does not yet use execution-time measurements or generate fused Lambda source code.

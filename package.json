@@ -1,9 +1,18 @@
 {
   "name": "aws-lambda-fusion-optimizer",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Analyze AWS Lambda workflows for safe function fusion candidates",
+  "main": "dist/cli/index.js",
+  "bin": {
+    "lambda-fusion": "dist/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "examples"
+  ],
   "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc --project tsconfig.build.json",
+    "dev": "tsx src/cli/index.ts",
     "test": "jest",
     "typecheck": "tsc --noEmit"
   },
@@ -11,7 +20,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "commander": "^15.1.0",
+    "commander": "^14.0.3",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },

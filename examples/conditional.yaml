@@ -1,2 +1,11 @@
 name: conditional
-steps: []
+steps:
+  - id: validate
+    function: validate-order
+  - id: charge
+    function: charge-payment
+    dependsOn: [validate]
+    condition: order.approved
+  - id: receipt
+    function: send-receipt
+    dependsOn: [charge]
