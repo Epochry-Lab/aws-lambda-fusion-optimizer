@@ -300,6 +300,61 @@ Time cannot be negative, and values such as infinity cannot produce meaningful r
 
 This checkpoint records and validates measurements only. The next checkpoint will define and test the equations that use them.
 
+## Checkpoint 9: Sequential response-time estimation
+
+Status: complete
+
+Each structurally safe fusion group now includes its estimated cold response time before fusion, after fusion, and the difference between them.
+
+### Original response time
+
+For a sequential group with $n$ functions, the unfused estimate is:
+
+$$
+T_{original}
+=
+\sum_{i=1}^{n} T_{execution,i}
++ n(T_{cold-start} + T_{invocation})
+$$
+
+Every function runs separately, so every function pays one cold-start delay and one invocation delay.
+
+### Fused response time
+
+The fused estimate is:
+
+$$
+T_{fused}
+=
+\sum_{i=1}^{n} T_{execution,i}
++ T_{cold-start}
++ T_{invocation}
+$$
+
+The application code still performs the same work, so execution times are added unchanged. The group is now invoked as one Lambda, so it pays the platform delays once.
+
+### Example
+
+For execution times of 40, 80, and 30 ms, a 100 ms cold start, and a 15 ms invocation delay:
+
+$$
+T_{original} = 40 + 80 + 30 + 3(100 + 15) = 495\text{ ms}
+$$
+
+$$
+T_{fused} = 40 + 80 + 30 + 100 + 15 = 265\text{ ms}
+$$
+
+$$
+T_{saved} = 495 - 265 = 230\text{ ms}
+$$
+
+In plain language, all three jobs still take 150 ms of actual work. Fusion removes two workshop startups and two handoffs, saving 230 ms in this estimate.
+
+### Important limitation
+
+These numbers are model estimates, not real benchmark measurements. They currently apply only to the sequential candidates selected by the conservative structural rules.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -342,7 +397,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 6. **CLI integration** — complete.
 7. **Examples and end-to-end tests** — complete.
 8. **Workflow timing measurements** — complete.
-9. **Response-time estimation** — next; calculate original and fused latency for sequential candidates.
+9. **Response-time estimation** — complete.
+10. **Fusion scoring** — next; calculate percentage improvement and configurable acceptance rules.
 
 ## Glossary
 

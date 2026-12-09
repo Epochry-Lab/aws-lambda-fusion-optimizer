@@ -46,13 +46,20 @@ The output lists structurally safe sequential fusion candidates:
   "fusionGroups": [
     {
       "steps": ["validate", "charge", "receipt"],
-      "functions": ["validate-order", "charge-payment", "send-receipt"]
+      "functions": ["validate-order", "charge-payment", "send-receipt"],
+      "originalResponseMs": 495,
+      "fusedResponseMs": 265,
+      "estimatedSavingsMs": 230
     }
   ]
 }
 ```
 
-The current optimizer preserves fan-out, merges, and conditioned steps. It does not yet use execution-time measurements or generate fused Lambda source code.
+For an unfused sequential group, each function contributes one cold start, one invocation delay, and its execution time. A fused group keeps one cold start and one invocation delay while preserving the sum of execution times.
+
+These values are estimates based on the measurements supplied in the workflow file. They are not benchmark results.
+
+The current optimizer uses supplied timing measurements for sequential estimates while preserving fan-out, merges, and conditioned steps. It does not yet generate fused Lambda source code or model branch and fan-out latency.
 
 ## Examples
 

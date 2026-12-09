@@ -23,6 +23,9 @@ describe("optimize command", () => {
       fusionGroups: [{
         steps: ["validate", "charge", "receipt"],
         functions: ["validate-order", "charge-payment", "send-receipt"],
+        originalResponseMs: 495,
+        fusedResponseMs: 265,
+        estimatedSavingsMs: 230,
       }],
     });
   });

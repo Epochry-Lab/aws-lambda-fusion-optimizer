@@ -41,6 +41,9 @@ export function createProgram(
           fusionGroups: groups.map((group) => ({
             steps: group.steps.map((step) => step.id),
             functions: group.steps.map((step) => step.function),
+            originalResponseMs: group.originalResponseMs,
+            fusedResponseMs: group.fusedResponseMs,
+            estimatedSavingsMs: group.estimatedSavingsMs,
           })),
         }, null, 2));
       } catch (error) {

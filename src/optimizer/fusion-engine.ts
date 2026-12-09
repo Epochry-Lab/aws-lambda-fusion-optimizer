@@ -3,6 +3,9 @@ import type { WorkflowStep } from "../parser/workflow-parser";
 
 export interface FusionGroup {
   readonly steps: readonly WorkflowStep[];
+  readonly originalResponseMs: number;
+  readonly fusedResponseMs: number;
+  readonly estimatedSavingsMs: number;
 }
 
 export function findFusionGroups(graph: WorkflowGraph): FusionGroup[] {
@@ -44,8 +47,34 @@ export function findFusionGroups(graph: WorkflowGraph): FusionGroup[] {
     for (const chainStep of chain) {
       assigned.add(chainStep.id);
     }
-    groups.push({ steps: chain });
+    groups.push(createFusionGroup(
+      chain,
+      graph.workflow.defaults.coldStartMs,
+      graph.workflow.defaults.invocationMs,
+    ));
   }
 
   return groups;
+}
+
+function createFusionGroup(
+  steps: readonly WorkflowStep[],
+  coldStartMs: number,
+  invocationMs: number,
+): FusionGroup {
+  const executionMs = steps.reduce(
+    (total, step) => total + step.executionMs,
+    0,
+  );
+  const perInvocationOverheadMs = coldStartMs + invocationMs;
+  const originalResponseMs = executionMs
+    + (steps.length * perInvocationOverheadMs);
+  const fusedResponseMs = executionMs + perInvocationOverheadMs;
+
+  return {
+    steps,
+    originalResponseMs,
+    fusedResponseMs,
+    estimatedSavingsMs: originalResponseMs - fusedResponseMs,
+  };
 }

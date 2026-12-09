@@ -94,4 +94,29 @@ describe("findFusionGroups", () => {
           dependsOn: [charge]
     `)).toEqual([]);
   });
+
+  it("estimates cold response time before and after fusion", () => {
+    const graph = new WorkflowGraph(parseWorkflowYaml(`
+      name: estimated-sequential
+      defaults: { coldStartMs: 100, invocationMs: 15 }
+      steps:
+        - id: validate
+          function: validate-order
+          executionMs: 40
+        - id: charge
+          function: charge-payment
+          executionMs: 80
+          dependsOn: [validate]
+        - id: receipt
+          function: send-receipt
+          executionMs: 30
+          dependsOn: [charge]
+    `));
+
+    expect(findFusionGroups(graph)[0]).toMatchObject({
+      originalResponseMs: 495,
+      fusedResponseMs: 265,
+      estimatedSavingsMs: 230,
+    });
+  });
 });
