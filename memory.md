@@ -111,6 +111,40 @@ The parser reports these as different messages:
 
 Reading a file involves waiting on the operating system. `parseWorkflowFile` is asynchronous and returns a Promise so the program can wait without blocking other work.
 
+## Checkpoint 3: Dependency graph construction
+
+Status: complete
+
+`WorkflowGraph` converts the workflow's step list into lookup tables for steps, dependencies, and dependents.
+
+### What is a graph?
+
+A graph contains nodes and edges. In this project, each workflow step is a node. A dependency between two steps is an edge.
+
+```text
+validate -> charge -> receipt
+```
+
+The arrow means the step on the left must finish before the step on the right can run.
+
+### Why build another representation?
+
+The YAML format is convenient for humans, but repeatedly searching its step array would be inefficient and harder to read. The graph builds maps once, allowing later code to ask direct questions:
+
+- `getStep("charge")`: find one step by ID.
+- `getDependencies("charge")`: find what must run before `charge`.
+- `getDependents("charge")`: find what may run after `charge`.
+
+In plain language, the YAML is a written itinerary. The graph is a route map built from that itinerary so the optimizer can quickly inspect connections in either direction.
+
+### Why store both directions?
+
+The workflow file directly stores dependencies, such as `charge depends on validate`. The graph also calculates the reverse relationship, such as `validate has charge as a dependent`. Fusion analysis needs both questions, so calculating the reverse map once keeps later operations simple.
+
+### Current boundary
+
+This checkpoint constructs the graph but does not decide whether every connection is valid. Invalid relationships are handled in checkpoint 4.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -147,8 +181,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 
 1. **Workflow schema** — complete.
 2. **YAML file parsing** — complete.
-3. **Dependency graph construction** — next; represent steps and their connections.
-4. **Graph validation** — detect missing dependencies, duplicate IDs, self-dependencies, and cycles.
+3. **Dependency graph construction** — complete.
+4. **Graph validation** — next; detect missing dependencies, duplicate IDs, self-dependencies, and cycles.
 5. **Fusion-chain detection** — find one safe sequential chain.
 6. **CLI integration** — allow the user to run optimization from the terminal.
 7. **Examples and end-to-end tests** — demonstrate and verify the complete flow.
@@ -170,6 +204,14 @@ A rule that one step must finish before another step can start.
 ### Dependency graph
 
 A map of workflow steps and their dependency connections. Each step is a node, and each dependency is an edge.
+
+### Node
+
+One item in a graph. A node represents one workflow step in this project.
+
+### Edge
+
+A connection between two graph nodes. An edge represents a dependency in this project.
 
 ### Fusion
 
