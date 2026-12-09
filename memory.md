@@ -389,6 +389,46 @@ The threshold must be a finite number from 0 through 100. Invalid input produces
 
 If the original estimate is zero, percentage improvement is defined as 0% to avoid division by zero. There is no response time to reduce in that case.
 
+## Checkpoint 11: Fusion-plan metadata
+
+Status: complete
+
+Each accepted candidate now includes a proposed function name, its selection reason, and the minimum improvement threshold used by the CLI.
+
+### Proposed function name
+
+The naming pattern is:
+
+```text
+workflow-firstStep-lastStep-fused
+```
+
+For the sequential example, the name is:
+
+```text
+sequential-validate-receipt-fused
+```
+
+The same input always produces the same name. This makes plans repeatable and easier to compare in source control or automation.
+
+### AWS-compatible sanitization
+
+AWS Lambda function names allow letters, numbers, hyphens, and underscores, with a maximum length of 64 characters. Unsupported characters are replaced with hyphens, repeated hyphens are collapsed, and the result is limited to 64 characters.
+
+In plain language, the proposed name is cleaned into a label AWS can accept.
+
+### Selection reason
+
+The plan states that the candidate was selected because it forms an unconditional one-to-one chain. This explains the structural safety decision separately from the timing estimate.
+
+### Threshold metadata
+
+The top-level result includes `minimumImprovementPercent`. This records the acceptance rule used to create the visible plan. A plan filtered at 50% can therefore be distinguished from one produced with the default 0% threshold.
+
+### Current boundary
+
+This is planning metadata only. No source files, deployment packages, or AWS resources are generated yet.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -433,7 +473,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 8. **Workflow timing measurements** — complete.
 9. **Response-time estimation** — complete.
 10. **Fusion scoring** — complete.
-11. **Fusion planning** — next; give accepted candidates stable generated names and explain why they were selected.
+11. **Fusion planning** — complete.
+12. **Source-generation contract** — next; define how source handlers and data handoffs are represented before generating code.
 
 ## Glossary
 

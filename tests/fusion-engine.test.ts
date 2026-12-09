@@ -114,6 +114,10 @@ describe("findFusionGroups", () => {
     `));
 
     expect(findFusionGroups(graph)[0]).toMatchObject({
+      proposedFunctionName:
+        "estimated-sequential-validate-receipt-fused",
+      selectionReason:
+        "Selected because the steps form an unconditional one-to-one chain.",
       originalResponseMs: 495,
       fusedResponseMs: 265,
       estimatedSavingsMs: 230,
@@ -136,5 +140,25 @@ describe("findFusionGroups", () => {
     `));
 
     expect(findFusionGroups(graph)[0]?.estimatedImprovementPercent).toBe(0);
+  });
+
+  it("sanitizes and limits proposed Lambda function names", () => {
+    const graph = new WorkflowGraph(parseWorkflowYaml(`
+      name: workflow with spaces and a very long descriptive name that exceeds limits
+      defaults: { coldStartMs: 100, invocationMs: 15 }
+      steps:
+        - id: first step
+          function: first-function
+          executionMs: 10
+        - id: last step
+          function: second-function
+          executionMs: 10
+          dependsOn: [first step]
+    `));
+
+    const name = findFusionGroups(graph)[0]?.proposedFunctionName;
+
+    expect(name).toMatch(/^[A-Za-z0-9-_]+$/);
+    expect(name?.length).toBeLessThanOrEqual(64);
   });
 });

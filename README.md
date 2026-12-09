@@ -43,10 +43,13 @@ The output lists structurally safe sequential fusion candidates:
 ```json
 {
   "workflow": "sequential",
+  "minimumImprovementPercent": 0,
   "fusionGroups": [
     {
+      "proposedFunctionName": "sequential-validate-receipt-fused",
       "steps": ["validate", "charge", "receipt"],
       "functions": ["validate-order", "charge-payment", "send-receipt"],
+      "selectionReason": "Selected because the steps form an unconditional one-to-one chain.",
       "originalResponseMs": 495,
       "fusedResponseMs": 265,
       "estimatedSavingsMs": 230,
@@ -67,6 +70,8 @@ npm run dev -- optimize examples\sequential.yaml --min-improvement 25
 ```
 
 The threshold must be between 0 and 100. It defaults to 0, so candidates are not filtered unless the option is supplied.
+
+`proposedFunctionName` is deterministic: workflow name, first step, last step, then `fused`. Unsupported characters become hyphens, and the result is limited to the AWS Lambda function-name maximum of 64 characters.
 
 The current optimizer uses supplied timing measurements for sequential estimates while preserving fan-out, merges, and conditioned steps. It does not yet generate fused Lambda source code or model branch and fan-out latency.
 

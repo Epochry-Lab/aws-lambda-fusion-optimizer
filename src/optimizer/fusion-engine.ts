@@ -2,7 +2,9 @@ import type { WorkflowGraph } from "../graph/workflow-graph";
 import type { WorkflowStep } from "../parser/workflow-parser";
 
 export interface FusionGroup {
+  readonly proposedFunctionName: string;
   readonly steps: readonly WorkflowStep[];
+  readonly selectionReason: string;
   readonly originalResponseMs: number;
   readonly fusedResponseMs: number;
   readonly estimatedSavingsMs: number;
@@ -49,6 +51,7 @@ export function findFusionGroups(graph: WorkflowGraph): FusionGroup[] {
       assigned.add(chainStep.id);
     }
     groups.push(createFusionGroup(
+      graph.workflow.name,
       chain,
       graph.workflow.defaults.coldStartMs,
       graph.workflow.defaults.invocationMs,
@@ -59,6 +62,7 @@ export function findFusionGroups(graph: WorkflowGraph): FusionGroup[] {
 }
 
 function createFusionGroup(
+  workflowName: string,
   steps: readonly WorkflowStep[],
   coldStartMs: number,
   invocationMs: number,
@@ -76,11 +80,38 @@ function createFusionGroup(
     ? 0
     : (estimatedSavingsMs / originalResponseMs) * 100;
 
+  const firstStep = steps[0];
+  const lastStep = steps[steps.length - 1];
+  if (firstStep === undefined || lastStep === undefined) {
+    throw new Error("Fusion group must contain at least one step");
+  }
+
   return {
+    proposedFunctionName: createFunctionName(
+      workflowName,
+      firstStep.id,
+      lastStep.id,
+    ),
     steps,
+    selectionReason:
+      "Selected because the steps form an unconditional one-to-one chain.",
     originalResponseMs,
     fusedResponseMs,
     estimatedSavingsMs,
     estimatedImprovementPercent,
   };
+}
+
+function createFunctionName(
+  workflowName: string,
+  firstStepId: string,
+  lastStepId: string,
+): string {
+  const rawName = `${workflowName}-${firstStepId}-${lastStepId}-fused`;
+  const sanitizedName = rawName
+    .replace(/[^A-Za-z0-9-_]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+
+  return sanitizedName.slice(0, 64);
 }

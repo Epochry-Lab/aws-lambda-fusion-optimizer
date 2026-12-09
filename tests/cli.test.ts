@@ -20,9 +20,13 @@ describe("optimize command", () => {
     expect(errors).toEqual([]);
     expect(JSON.parse(output[0] ?? "")).toEqual({
       workflow: "sequential",
+      minimumImprovementPercent: 0,
       fusionGroups: [{
+        proposedFunctionName: "sequential-validate-receipt-fused",
         steps: ["validate", "charge", "receipt"],
         functions: ["validate-order", "charge-payment", "send-receipt"],
+        selectionReason:
+          "Selected because the steps form an unconditional one-to-one chain.",
         originalResponseMs: 495,
         fusedResponseMs: 265,
         estimatedSavingsMs: 230,

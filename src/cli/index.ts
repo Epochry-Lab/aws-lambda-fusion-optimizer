@@ -50,9 +50,12 @@ export function createProgram(
 
         dependencies.writeOutput(JSON.stringify({
           workflow: workflow.name,
+          minimumImprovementPercent: options.minImprovement,
           fusionGroups: groups.map((group) => ({
+            proposedFunctionName: group.proposedFunctionName,
             steps: group.steps.map((step) => step.id),
             functions: group.steps.map((step) => step.function),
+            selectionReason: group.selectionReason,
             originalResponseMs: group.originalResponseMs,
             fusedResponseMs: group.fusedResponseMs,
             estimatedSavingsMs: group.estimatedSavingsMs,
