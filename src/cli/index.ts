@@ -2,6 +2,7 @@
 
 import { Command } from "commander";
 
+import { generateFusionHandlers } from "../generator/code-generator";
 import { WorkflowGraph } from "../graph/workflow-graph";
 import { findFusionGroups } from "../optimizer/fusion-engine";
 import { parseWorkflowFile } from "../parser/workflow-parser";
@@ -63,6 +64,55 @@ export function createProgram(
             estimatedImprovementPercent:
               roundPercentage(group.estimatedImprovementPercent),
           })),
+        }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("generate")
+    .description("Generate runnable local fused handlers")
+    .argument("<workflow-file>", "path to the workflow YAML file")
+    .requiredOption(
+      "--source-root <directory>",
+      "root directory for source.module paths",
+    )
+    .requiredOption(
+      "--output-dir <directory>",
+      "directory for generated handlers",
+    )
+    .option(
+      "--min-improvement <percent>",
+      "minimum estimated percentage improvement",
+      parseImprovementPercent,
+      0,
+    )
+    .action(async (
+      workflowFile: string,
+      options: {
+        sourceRoot: string;
+        outputDir: string;
+        minImprovement: number;
+      },
+    ) => {
+      try {
+        const workflow = await parseWorkflowFile(workflowFile);
+        const graph = new WorkflowGraph(workflow);
+        const groups = findFusionGroups(graph).filter(
+          (group) => group.estimatedImprovementPercent
+            >= options.minImprovement,
+        );
+        const artifacts = await generateFusionHandlers(
+          groups,
+          options.sourceRoot,
+          options.outputDir,
+        );
+
+        dependencies.writeOutput(JSON.stringify({
+          workflow: workflow.name,
+          generatedHandlers: artifacts,
         }, null, 2));
       } catch (error) {
         dependencies.writeError(getErrorMessage(error));

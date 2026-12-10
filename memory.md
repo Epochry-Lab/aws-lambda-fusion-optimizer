@@ -477,6 +477,58 @@ Analysis and planning do not need source files. Keeping `source` optional allows
 
 No modules are loaded and no fused handler is produced in this checkpoint. File resolution, missing-export errors, and generated mediator code belong to the next checkpoint.
 
+## Checkpoint 13: Runnable local fused-handler generation
+
+Status: complete
+
+The `generate` command now creates one CommonJS mediator handler for each accepted fusion group.
+
+```text
+npm run dev -- generate examples\sequential.yaml \
+  --source-root examples \
+  --output-dir generated
+```
+
+### How the generated mediator works
+
+The generated handler imports each configured source export and calls the handlers in workflow order:
+
+```text
+event -> handler 1 -> handler 2 -> handler 3 -> return result
+```
+
+Every call is awaited. This supports handlers that return a value immediately as well as handlers that return a Promise. The same Lambda context is supplied to every call.
+
+In plain language, the mediator is a supervisor that gives the first worker the original job, waits for completion, passes the result to the next worker, and finally returns the last result.
+
+### Validation before writing files
+
+The generator checks every accepted group before creating artifacts:
+
+- Every selected step must contain source metadata.
+- Module paths must be relative.
+- Resolved paths must remain inside the supplied source root.
+- Every source module must load successfully.
+- Every configured export must be a function.
+
+Validation happens before writing any handler so a bad group does not leave a partially generated plan.
+
+### Output layout
+
+Each group receives its own directory:
+
+```text
+output-directory/
+  proposed-function-name/
+    index.js
+```
+
+The exported Lambda handler is always `handler`.
+
+### Current limitation
+
+Generated files reference source modules by absolute local paths. This makes them executable and testable on the machine that generated them, but not portable or deployable to AWS. A later packaging checkpoint must copy or bundle source modules and their dependencies into a standalone artifact.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -523,7 +575,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 10. **Fusion scoring** — complete.
 11. **Fusion planning** — complete.
 12. **Source-generation contract** — complete.
-13. **Fused handler generation** — next; resolve local modules and generate a sequential mediator handler.
+13. **Fused handler generation** — complete.
+14. **Standalone packaging** — next; bundle source handlers and dependencies into a portable deployment artifact.
 
 ## Glossary
 

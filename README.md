@@ -86,7 +86,27 @@ The threshold must be between 0 and 100. It defaults to 0, so candidates are not
 
 `proposedFunctionName` is deterministic: workflow name, first step, last step, then `fused`. Unsupported characters become hyphens, and the result is limited to the AWS Lambda function-name maximum of 64 characters.
 
-The current optimizer uses supplied timing measurements for sequential estimates while preserving fan-out, merges, and conditioned steps. It does not yet generate fused Lambda source code or model branch and fan-out latency.
+The current optimizer uses supplied timing measurements for sequential estimates while preserving fan-out, merges, and conditioned steps. It generates locally runnable fused handlers, but does not yet create standalone AWS packages or model branch and fan-out latency.
+
+## Generate a local fused handler
+
+Generate a runnable CommonJS mediator for every accepted fusion group:
+
+```powershell
+npm run dev -- generate examples\sequential.yaml `
+  --source-root examples `
+  --output-dir generated
+```
+
+The sequential example produces:
+
+```text
+generated\sequential-validate-receipt-fused\index.js
+```
+
+The generated `handler(event, context)` awaits each source handler in order. The original event goes to the first handler, each returned value becomes the next event, and the last value is returned.
+
+The generator validates that source paths stay inside `--source-root`, every module can be loaded, and every configured export is a function. Generated handlers currently reference the original source modules by absolute path, so they are runnable locally but are not standalone AWS deployment packages yet.
 
 ## Examples
 

@@ -1,3 +1,5 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { runCli } from "../src/cli";
@@ -86,5 +88,43 @@ describe("optimize command", () => {
 
     expect(errors[0]).toContain("ENOENT");
     expect(process.exitCode).toBe(1);
+  });
+
+  it("generates runnable local handlers", async () => {
+    const output: string[] = [];
+    const outputDirectory = await mkdtemp(join(tmpdir(), "fusion-cli-"));
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+    const sourceRoot = join(__dirname, "..", "examples");
+
+    try {
+      await runCli([
+        "node",
+        "lambda-fusion",
+        "generate",
+        workflowFile,
+        "--source-root",
+        sourceRoot,
+        "--output-dir",
+        outputDirectory,
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+      });
+
+      const result = JSON.parse(output[0] ?? "") as {
+        generatedHandlers: Array<{ handlerFile: string }>;
+      };
+      expect(result.generatedHandlers).toHaveLength(1);
+      const generatedModule = require(
+        result.generatedHandlers[0]!.handlerFile,
+      ) as { handler: (event: object, context: object) => Promise<object> };
+      await expect(generatedModule.handler({}, { requestId: "cli-request" }))
+        .resolves.toMatchObject({
+          requestId: "cli-request",
+          trace: ["validate", "charge", "receipt"],
+        });
+    } finally {
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
   });
 });
