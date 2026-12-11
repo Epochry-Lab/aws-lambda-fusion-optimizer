@@ -527,7 +527,53 @@ The exported Lambda handler is always `handler`.
 
 ### Current limitation
 
-Generated files reference source modules by absolute local paths. This makes them executable and testable on the machine that generated them, but not portable or deployable to AWS. A later packaging checkpoint must copy or bundle source modules and their dependencies into a standalone artifact.
+At checkpoint 13, generated files referenced source modules by absolute local paths. They were executable locally but not portable. Checkpoint 14 removes that limitation for the selected handler files.
+
+## Checkpoint 14: Portable source-file packaging
+
+Status: complete
+
+Each generated artifact now copies its selected handler files under a `source` directory while preserving their paths relative to the configured source root.
+
+```text
+artifact/
+  index.js
+  fusion-manifest.json
+  source/
+    functions/
+      validate/index.js
+      charge/index.js
+      receipt/index.js
+```
+
+### Relative mediator imports
+
+The generated mediator imports `./source/...` paths rather than absolute paths from the developer's computer. The artifact therefore continues to work after the original source root is removed.
+
+In plain language, the combined function now carries copies of its workers instead of storing directions back to the original workshop.
+
+### Preserved source paths
+
+Source paths are kept beneath the artifact's `source` directory. This avoids collisions when different handlers use the same filename, such as several `index.js` files.
+
+### Fusion manifest
+
+`fusion-manifest.json` records:
+
+- The proposed function name.
+- The AWS-style handler value `index.handler`.
+- The handoff rule.
+- Every step ID, copied module path, and export name.
+
+The manifest is machine-readable metadata for later ZIP creation, deployment, and auditing.
+
+### Portability test
+
+The automated test generates an artifact from a temporary source root, deletes that original root, then loads and runs the generated handler. This proves the selected handler files no longer depend on their original locations.
+
+### Current limitation
+
+Only the configured handler files are copied. If a handler imports another local file or an npm package, that dependency is not included yet. Recursive dependency bundling is the next checkpoint.
 
 ## Technical decisions
 
@@ -576,7 +622,9 @@ Implementation is divided into small checkpoints. After each checkpoint:
 11. **Fusion planning** — complete.
 12. **Source-generation contract** — complete.
 13. **Fused handler generation** — complete.
-14. **Standalone packaging** — next; bundle source handlers and dependencies into a portable deployment artifact.
+14. **Portable source-file packaging** — complete.
+15. **Dependency bundling** — next; include local transitive modules and third-party packages.
+16. **Deployment ZIP** — pending; archive a standalone artifact for AWS Lambda.
 
 ## Glossary
 

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,21 +22,46 @@ describe("generateFusionHandlers", () => {
   });
 
   it("generates and runs a sequential mediator handler", async () => {
-    const workflow = await parseWorkflowFile(
-      join(__dirname, "..", "examples", "sequential.yaml"),
-    );
+    const examplesDirectory = join(__dirname, "..", "examples");
+    const temporarySourceRoot = join(outputDirectory, "original-source");
+    for (const stepName of ["validate", "charge", "receipt"]) {
+      const destination = join(
+        temporarySourceRoot,
+        "functions",
+        stepName,
+        "index.js",
+      );
+      await mkdir(join(destination, ".."), { recursive: true });
+      await copyFile(
+        join(examplesDirectory, "functions", stepName, "index.js"),
+        destination,
+      );
+    }
+    const workflow = await parseWorkflowFile(join(
+      examplesDirectory,
+      "sequential.yaml",
+    ));
     const groups = findFusionGroups(new WorkflowGraph(workflow));
-    const sourceRoot = join(__dirname, "..", "examples");
 
     const [artifact] = await generateFusionHandlers(
       groups,
-      sourceRoot,
+      temporarySourceRoot,
       outputDirectory,
     );
     expect(artifact).toBeDefined();
 
+    await rm(temporarySourceRoot, { recursive: true, force: true });
+
     const generatedSource = await readFile(artifact!.handlerFile, "utf8");
     expect(generatedSource).toContain("currentEvent = await handler2");
+    expect(generatedSource).toContain('require("./source/functions/validate/index.js")');
+
+    const manifest = JSON.parse(
+      await readFile(artifact!.manifestFile, "utf8"),
+    ) as { handler: string; sources: Array<{ module: string }> };
+    expect(manifest.handler).toBe("index.handler");
+    expect(manifest.sources[0]?.module)
+      .toBe("source/functions/validate/index.js");
 
     const generatedModule = require(artifact!.handlerFile) as {
       handler: (

@@ -106,7 +106,18 @@ generated\sequential-validate-receipt-fused\index.js
 
 The generated `handler(event, context)` awaits each source handler in order. The original event goes to the first handler, each returned value becomes the next event, and the last value is returned.
 
-The generator validates that source paths stay inside `--source-root`, every module can be loaded, and every configured export is a function. Generated handlers currently reference the original source modules by absolute path, so they are runnable locally but are not standalone AWS deployment packages yet.
+The generator validates that source paths stay inside `--source-root`, every module can be loaded, and every configured export is a function. It copies selected handler files into the artifact and writes `fusion-manifest.json`:
+
+```text
+generated\sequential-validate-receipt-fused\
+  index.js
+  fusion-manifest.json
+  source\functions\validate\index.js
+  source\functions\charge\index.js
+  source\functions\receipt\index.js
+```
+
+The mediator uses relative imports, so the artifact no longer depends on the original source root. Local support files and third-party packages imported by source handlers are not copied yet.
 
 ## Examples
 
