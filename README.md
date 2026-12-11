@@ -117,7 +117,7 @@ generated\sequential-validate-receipt-fused\
   source\functions\receipt\index.js
 ```
 
-The mediator uses relative imports, so the artifact no longer depends on the original source root. Local support files and third-party packages imported by source handlers are not copied yet.
+The mediator uses relative imports, so the artifact no longer depends on the original source root. Each copied entry handler is bundled with its local imports and npm dependencies by esbuild. `@aws-sdk/*` imports remain external because AWS Lambda Node.js runtimes provide AWS SDK v3.
 
 ## Examples
 

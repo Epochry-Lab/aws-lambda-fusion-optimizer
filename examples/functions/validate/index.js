@@ -1,5 +1,7 @@
+const { appendValidationTrace } = require("./trace-helper");
+
 exports.handler = async (event, context) => ({
   ...event,
   requestId: context.requestId,
-  trace: [...(event.trace ?? []), "validate"],
+  trace: appendValidationTrace(event.trace),
 });

@@ -37,6 +37,20 @@ describe("generateFusionHandlers", () => {
         destination,
       );
     }
+    await copyFile(
+      join(
+        examplesDirectory,
+        "functions",
+        "validate",
+        "trace-helper.js",
+      ),
+      join(
+        temporarySourceRoot,
+        "functions",
+        "validate",
+        "trace-helper.js",
+      ),
+    );
     const workflow = await parseWorkflowFile(join(
       examplesDirectory,
       "sequential.yaml",
@@ -55,6 +69,18 @@ describe("generateFusionHandlers", () => {
     const generatedSource = await readFile(artifact!.handlerFile, "utf8");
     expect(generatedSource).toContain("currentEvent = await handler2");
     expect(generatedSource).toContain('require("./source/functions/validate/index.js")');
+
+    const bundledValidateSource = await readFile(join(
+      artifact!.handlerFile,
+      "..",
+      "source",
+      "functions",
+      "validate",
+      "index.js",
+    ), "utf8");
+    expect(bundledValidateSource).toContain("appendValidationTrace");
+    expect(bundledValidateSource).not.toContain('require("yaml")');
+    expect(bundledValidateSource).not.toContain('require("./trace-helper")');
 
     const manifest = JSON.parse(
       await readFile(artifact!.manifestFile, "utf8"),

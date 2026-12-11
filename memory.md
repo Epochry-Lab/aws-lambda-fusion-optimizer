@@ -575,6 +575,34 @@ The automated test generates an artifact from a temporary source root, deletes t
 
 Only the configured handler files are copied. If a handler imports another local file or an npm package, that dependency is not included yet. Recursive dependency bundling is the next checkpoint.
 
+## Checkpoint 15: Dependency bundling
+
+Status: complete
+
+Each configured handler is now bundled with esbuild before it is written into the artifact. The bundle includes relative local modules and npm packages used by that handler.
+
+### Why use a bundler?
+
+JavaScript dependencies can be loaded through many patterns and can themselves import more files. A custom text search for `require()` would miss valid cases and could package an incomplete function. Esbuild follows the dependency graph using JavaScript module rules and emits one self-contained CommonJS file per configured handler.
+
+In plain language, esbuild follows every ingredient reference in a worker's instructions and packs those ingredients into the worker's copied file.
+
+### In-memory preparation
+
+All selected handlers are validated and bundled in memory before artifact files are written. If any handler has a missing dependency or cannot compile, generation fails without creating a partially updated artifact.
+
+### Local and npm dependency example
+
+The validation example handler imports a local `trace-helper.js`, which imports the npm package `yaml`. The generated validation handler contains both dependencies inside its bundle. The portability test deletes the original source tree and still executes the complete fused handler successfully.
+
+### AWS SDK v3
+
+Imports matching `@aws-sdk/*` are left external. Supported AWS Lambda Node.js runtimes provide AWS SDK v3, so excluding it reduces artifact size. A later deployment configuration should ensure the selected runtime provides the required SDK version.
+
+### Current limitation
+
+The artifact is a portable directory, not a ZIP archive. Native Node.js addons and runtime-specific binary dependencies may also require platform-aware builds, which are outside this initial bundling checkpoint.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -623,8 +651,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 12. **Source-generation contract** — complete.
 13. **Fused handler generation** — complete.
 14. **Portable source-file packaging** — complete.
-15. **Dependency bundling** — next; include local transitive modules and third-party packages.
-16. **Deployment ZIP** — pending; archive a standalone artifact for AWS Lambda.
+15. **Dependency bundling** — complete.
+16. **Deployment ZIP** — next; archive a standalone artifact for AWS Lambda.
 
 ## Glossary
 

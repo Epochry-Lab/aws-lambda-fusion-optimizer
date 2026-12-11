@@ -1,4 +1,4 @@
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import {
   dirname,
   isAbsolute,
@@ -6,6 +6,8 @@ import {
   resolve,
   sep,
 } from "node:path";
+import { build } from "esbuild";
+import { createRequire } from "node:module";
 
 import type { FusionGroup } from "../optimizer/fusion-engine";
 
@@ -29,9 +31,9 @@ export async function generateFusionHandlers(
   outputDirectory: string,
 ): Promise<GeneratedHandler[]> {
   const resolvedSourceRoot = resolve(sourceRoot);
-  const preparedGroups = groups.map((group) => ({
+  const preparedGroups = await Promise.all(groups.map(async (group) => ({
     group,
-    handlers: group.steps.map((step) => {
+    handlers: await Promise.all(group.steps.map(async (step) => {
       if (step.source === undefined) {
         throw new CodeGenerationError(
           `Step "${step.id}" is missing source handler metadata`,
@@ -42,16 +44,23 @@ export async function generateFusionHandlers(
         resolvedSourceRoot,
         step.source.module,
       );
-      validateHandlerExport(step.id, modulePath, step.source.export);
+      const bundle = await bundleSourceModule(step.id, modulePath);
+      validateHandlerExport(
+        step.id,
+        modulePath,
+        step.source.export,
+        bundle,
+      );
 
       return {
         modulePath,
         sourceRelativePath: relative(resolvedSourceRoot, modulePath),
         exportName: step.source.export,
         stepId: step.id,
+        bundle,
       };
-    }),
-  }));
+    })),
+  })));
 
   const artifacts: GeneratedHandler[] = [];
   for (const prepared of preparedGroups) {
@@ -74,7 +83,7 @@ export async function generateFusionHandlers(
 
     for (const handler of packagedHandlers) {
       await mkdir(dirname(handler.packagedModulePath), { recursive: true });
-      await copyFile(handler.modulePath, handler.packagedModulePath);
+      await writeFile(handler.packagedModulePath, handler.bundle);
     }
 
     await writeFile(
@@ -108,6 +117,35 @@ export async function generateFusionHandlers(
   return artifacts;
 }
 
+async function bundleSourceModule(
+  stepId: string,
+  modulePath: string,
+): Promise<Uint8Array> {
+  try {
+    const result = await build({
+      entryPoints: [modulePath],
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      target: "node20",
+      external: ["@aws-sdk/*"],
+      nodePaths: [resolve(process.cwd(), "node_modules")],
+      write: false,
+      logLevel: "silent",
+    });
+    const output = result.outputFiles[0];
+    if (output === undefined) {
+      throw new Error("esbuild produced no output");
+    }
+    return output.contents;
+  } catch (error) {
+    throw new CodeGenerationError(
+      `Cannot bundle source module for step "${stepId}": ${modulePath}`,
+      { cause: error },
+    );
+  }
+}
+
 function resolveSourceModule(sourceRoot: string, modulePath: string): string {
   if (isAbsolute(modulePath)) {
     throw new CodeGenerationError(
@@ -134,29 +172,55 @@ function validateHandlerExport(
   stepId: string,
   modulePath: string,
   exportName: string,
+  bundle: Uint8Array,
 ): void {
-  let sourceModule: unknown;
+  const sourceModule = { exports: {} as Record<string, unknown> };
+  const localRequire = createRequire(modulePath);
 
   try {
-    sourceModule = require(modulePath) as unknown;
+    const executeBundle = new Function(
+      "exports",
+      "require",
+      "module",
+      "__filename",
+      "__dirname",
+      Buffer.from(bundle).toString("utf8"),
+    );
+    executeBundle(
+      sourceModule.exports,
+      (specifier: string) => specifier.startsWith("@aws-sdk/")
+        ? createExternalModuleStub()
+        : localRequire(specifier),
+      sourceModule,
+      modulePath,
+      dirname(modulePath),
+    );
   } catch (error) {
     throw new CodeGenerationError(
-      `Cannot load source module for step "${stepId}": ${modulePath}`,
+      `Cannot evaluate bundled source for step "${stepId}": ${modulePath}`,
       { cause: error },
     );
   }
 
   if (
-    typeof sourceModule !== "object"
-    || sourceModule === null
-    || !(exportName in sourceModule)
-    || typeof (sourceModule as Record<string, unknown>)[exportName]
-      !== "function"
+    !(exportName in sourceModule.exports)
+    || typeof sourceModule.exports[exportName] !== "function"
   ) {
     throw new CodeGenerationError(
       `Source export "${exportName}" for step "${stepId}" is not a function`,
     );
   }
+}
+
+function createExternalModuleStub(): unknown {
+  const target = function () {};
+  let stub: typeof target;
+  stub = new Proxy(target, {
+    apply: () => stub,
+    construct: () => stub,
+    get: () => stub,
+  });
+  return stub;
 }
 
 function renderMediator(
