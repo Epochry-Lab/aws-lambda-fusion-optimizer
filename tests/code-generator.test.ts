@@ -1,6 +1,14 @@
-import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unzipSync } from "fflate";
 
 import {
   CodeGenerationError,
@@ -149,5 +157,56 @@ describe("generateFusionHandlers", () => {
       outputDirectory,
       outputDirectory,
     )).rejects.toThrow(CodeGenerationError);
+  });
+
+  it("creates a deterministic runnable Lambda ZIP", async () => {
+    const examplesDirectory = join(__dirname, "..", "examples");
+    const workflow = await parseWorkflowFile(join(
+      examplesDirectory,
+      "sequential.yaml",
+    ));
+    const groups = findFusionGroups(new WorkflowGraph(workflow));
+
+    const [firstArtifact] = await generateFusionHandlers(
+      groups,
+      examplesDirectory,
+      outputDirectory,
+      { zip: true },
+    );
+    expect(firstArtifact?.zipFile).toBeDefined();
+    const firstZip = await readFile(firstArtifact!.zipFile!);
+
+    const [secondArtifact] = await generateFusionHandlers(
+      groups,
+      examplesDirectory,
+      outputDirectory,
+      { zip: true },
+    );
+    const secondZip = await readFile(secondArtifact!.zipFile!);
+    expect(secondZip).toEqual(firstZip);
+
+    const extracted = unzipSync(new Uint8Array(firstZip));
+    expect(Object.keys(extracted).sort()).toEqual([
+      "fusion-manifest.json",
+      "index.js",
+      "source/functions/charge/index.js",
+      "source/functions/receipt/index.js",
+      "source/functions/validate/index.js",
+    ]);
+
+    const extractedDirectory = join(outputDirectory, "extracted");
+    for (const [path, contents] of Object.entries(extracted)) {
+      const destination = join(extractedDirectory, ...path.split("/"));
+      await mkdir(join(destination, ".."), { recursive: true });
+      await writeFile(destination, contents);
+    }
+    const extractedModule = require(
+      join(extractedDirectory, "index.js"),
+    ) as { handler: (event: object, context: object) => Promise<object> };
+    await expect(extractedModule.handler({}, { requestId: "zip-request" }))
+      .resolves.toMatchObject({
+        requestId: "zip-request",
+        trace: ["validate", "charge", "receipt"],
+      });
   });
 });

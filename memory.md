@@ -603,6 +603,44 @@ Imports matching `@aws-sdk/*` are left external. Supported AWS Lambda Node.js ru
 
 The artifact is a portable directory, not a ZIP archive. Native Node.js addons and runtime-specific binary dependencies may also require platform-aware builds, which are outside this initial bundling checkpoint.
 
+## Checkpoint 16: AWS Lambda deployment ZIP
+
+Status: complete
+
+The `generate` command accepts `--zip` and creates one ZIP beside every generated artifact directory.
+
+```text
+generated/
+  sequential-validate-receipt-fused/
+  sequential-validate-receipt-fused.zip
+```
+
+### ZIP root layout
+
+Lambda expects the handler file at the archive root for the configured `index.handler` value. The ZIP therefore contains:
+
+```text
+index.js
+fusion-manifest.json
+source/...
+```
+
+It does not wrap these files in an extra top-level directory.
+
+In plain language, AWS can open the package and immediately find the front door named `index.js`.
+
+### Reproducible archives
+
+ZIP entries are sorted and assigned a fixed timestamp. Generating the same artifact twice produces identical ZIP bytes. Reproducible output makes checksums, reviews, caching, and deployment comparisons reliable.
+
+### Validation
+
+The test opens the ZIP, checks its exact paths, extracts it to a clean directory, imports `index.js`, and executes `index.handler`. This verifies the archive layout and runtime behavior rather than only checking that a ZIP file exists.
+
+### Current boundary
+
+The ZIP is suitable as a Lambda code payload for ordinary JavaScript dependencies. It is not deployed yet. Native addons may require Linux-compatible builds, and external AWS SDK usage depends on the selected Lambda runtime.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -652,7 +690,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 13. **Fused handler generation** — complete.
 14. **Portable source-file packaging** — complete.
 15. **Dependency bundling** — complete.
-16. **Deployment ZIP** — next; archive a standalone artifact for AWS Lambda.
+16. **Deployment ZIP** — complete.
+17. **AWS deployment contract** — next; define runtime, architecture, role, region, and safe create/update behavior.
 
 ## Glossary
 

@@ -95,13 +95,15 @@ Generate a runnable CommonJS mediator for every accepted fusion group:
 ```powershell
 npm run dev -- generate examples\sequential.yaml `
   --source-root examples `
-  --output-dir generated
+  --output-dir generated `
+  --zip
 ```
 
 The sequential example produces:
 
 ```text
 generated\sequential-validate-receipt-fused\index.js
+generated\sequential-validate-receipt-fused.zip
 ```
 
 The generated `handler(event, context)` awaits each source handler in order. The original event goes to the first handler, each returned value becomes the next event, and the last value is returned.
@@ -118,6 +120,8 @@ generated\sequential-validate-receipt-fused\
 ```
 
 The mediator uses relative imports, so the artifact no longer depends on the original source root. Each copied entry handler is bundled with its local imports and npm dependencies by esbuild. `@aws-sdk/*` imports remain external because AWS Lambda Node.js runtimes provide AWS SDK v3.
+
+With `--zip`, the archive contains `index.js`, `fusion-manifest.json`, and `source/` directly at its root. Entries are sorted and use a fixed timestamp, so unchanged inputs produce the same ZIP bytes. The unpacked directory is kept for inspection.
 
 ## Examples
 

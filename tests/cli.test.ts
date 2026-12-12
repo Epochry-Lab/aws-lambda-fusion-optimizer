@@ -106,15 +106,17 @@ describe("optimize command", () => {
         sourceRoot,
         "--output-dir",
         outputDirectory,
+        "--zip",
       ], {
         writeOutput: (message) => output.push(message),
         writeError: () => undefined,
       });
 
       const result = JSON.parse(output[0] ?? "") as {
-        generatedHandlers: Array<{ handlerFile: string }>;
+        generatedHandlers: Array<{ handlerFile: string; zipFile: string }>;
       };
       expect(result.generatedHandlers).toHaveLength(1);
+      expect(result.generatedHandlers[0]?.zipFile).toMatch(/\.zip$/);
       const generatedModule = require(
         result.generatedHandlers[0]!.handlerFile,
       ) as { handler: (event: object, context: object) => Promise<object> };

@@ -89,12 +89,14 @@ export function createProgram(
       parseImprovementPercent,
       0,
     )
+    .option("--zip", "create an AWS Lambda deployment ZIP", false)
     .action(async (
       workflowFile: string,
       options: {
         sourceRoot: string;
         outputDir: string;
         minImprovement: number;
+        zip: boolean;
       },
     ) => {
       try {
@@ -108,6 +110,7 @@ export function createProgram(
           groups,
           options.sourceRoot,
           options.outputDir,
+          { zip: options.zip },
         );
 
         dependencies.writeOutput(JSON.stringify({

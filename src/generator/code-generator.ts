@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import {
   dirname,
   isAbsolute,
@@ -8,6 +8,7 @@ import {
 } from "node:path";
 import { build } from "esbuild";
 import { createRequire } from "node:module";
+import { zipSync, type Zippable } from "fflate";
 
 import type { FusionGroup } from "../optimizer/fusion-engine";
 
@@ -16,6 +17,11 @@ export interface GeneratedHandler {
   readonly handlerFile: string;
   readonly handlerExport: "handler";
   readonly manifestFile: string;
+  readonly zipFile?: string;
+}
+
+export interface GenerationOptions {
+  readonly zip?: boolean;
 }
 
 export class CodeGenerationError extends Error {
@@ -29,6 +35,7 @@ export async function generateFusionHandlers(
   groups: readonly FusionGroup[],
   sourceRoot: string,
   outputDirectory: string,
+  options: GenerationOptions = {},
 ): Promise<GeneratedHandler[]> {
   const resolvedSourceRoot = resolve(sourceRoot);
   const preparedGroups = await Promise.all(groups.map(async (group) => ({
@@ -68,6 +75,9 @@ export async function generateFusionHandlers(
       outputDirectory,
       prepared.group.proposedFunctionName,
     );
+    const zipFile = `${artifactDirectory}.zip`;
+    await rm(artifactDirectory, { recursive: true, force: true });
+    await rm(zipFile, { force: true });
     const handlerFile = resolve(
       artifactDirectory,
       "index.js",
@@ -106,15 +116,58 @@ export async function generateFusionHandlers(
       }, null, 2),
       "utf8",
     );
-    artifacts.push({
+    const artifact: GeneratedHandler = {
       functionName: prepared.group.proposedFunctionName,
       handlerFile,
       handlerExport: "handler",
       manifestFile,
-    });
+    };
+    if (options.zip === true) {
+      await writeFile(zipFile, await createArtifactZip(artifactDirectory));
+      artifacts.push({ ...artifact, zipFile });
+    } else {
+      artifacts.push(artifact);
+    }
   }
 
   return artifacts;
+}
+
+async function createArtifactZip(
+  artifactDirectory: string,
+): Promise<Uint8Array> {
+  const entries = await collectZipEntries(artifactDirectory);
+  return zipSync(entries, { level: 9 });
+}
+
+async function collectZipEntries(
+  directory: string,
+  relativeDirectory = "",
+): Promise<Zippable> {
+  const entries: Zippable = {};
+  const directoryEntries = await readdir(directory, { withFileTypes: true });
+  directoryEntries.sort((left, right) => left.name.localeCompare(right.name));
+
+  for (const entry of directoryEntries) {
+    const absolutePath = resolve(directory, entry.name);
+    const relativePath = relativeDirectory === ""
+      ? entry.name
+      : `${relativeDirectory}/${entry.name}`;
+
+    if (entry.isDirectory()) {
+      Object.assign(
+        entries,
+        await collectZipEntries(absolutePath, relativePath),
+      );
+    } else if (entry.isFile()) {
+      entries[relativePath] = [
+        new Uint8Array(await readFile(absolutePath)),
+        { mtime: new Date(1980, 0, 1, 0, 0, 0) },
+      ];
+    }
+  }
+
+  return entries;
 }
 
 async function bundleSourceModule(
