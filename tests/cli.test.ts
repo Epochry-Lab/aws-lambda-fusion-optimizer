@@ -260,4 +260,51 @@ describe("optimize command", () => {
       await rm(outputDirectory, { recursive: true, force: true });
     }
   });
+
+  it("reads a JSON file and runs an injected version-pinned invocation", async () => {
+    const output: string[] = [];
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+    const payloadFile = join(__dirname, "..", "examples", "test-event.json");
+
+    await runCli([
+      "node",
+      "lambda-fusion",
+      "invoke-test",
+      workflowFile,
+      "--function-name",
+      "sequential-validate-receipt-fused",
+      "--payload",
+      payloadFile,
+      "--expected-version",
+      "1",
+      "--approve-invoke",
+    ], {
+      writeOutput: (message) => output.push(message),
+      writeError: () => undefined,
+      invokeFunction: async (options) => {
+        expect(options).toEqual({
+          functionName: "sequential-validate-receipt-fused",
+          region: "us-east-1",
+          expectedVersion: "1",
+          approveInvoke: true,
+          event: { orderId: "example-order-1" },
+        });
+        return {
+          functionName: options.functionName,
+          version: "1",
+          statusCode: 200,
+          payload: { processed: true },
+          logs: "START\nREPORT\n",
+        };
+      },
+    });
+
+    expect(JSON.parse(output[0] ?? "").invocation).toEqual({
+      functionName: "sequential-validate-receipt-fused",
+      version: "1",
+      statusCode: 200,
+      payload: { processed: true },
+      logs: "START\nREPORT\n",
+    });
+  });
 });

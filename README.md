@@ -171,6 +171,20 @@ npm run dev -- deploy examples\sequential.yaml `
 
 The command regenerates the ZIP, verifies its SHA-256 against both the plan and supplied approval, reruns strict read-only preflight, calls Lambda `CreateFunction`, publishes version 1, and waits until the function is `Active`. It never updates or overwrites an existing function.
 
+## Invoke a deployed test function
+
+Invoke one exact published version with a JSON test event:
+
+```powershell
+npm run dev -- invoke-test examples\sequential.yaml `
+  --function-name sequential-validate-receipt-fused `
+  --payload examples\test-event.json `
+  --expected-version 1 `
+  --approve-invoke
+```
+
+The command verifies the published version with `GetFunction`, then uses synchronous `Invoke` with tail logs. It decodes the JSON response and CloudWatch log tail, and fails explicitly when Lambda reports `FunctionError`.
+
 ## Examples
 
 | File | Structure | Expected result |

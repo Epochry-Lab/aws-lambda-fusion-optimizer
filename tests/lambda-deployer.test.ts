@@ -8,11 +8,14 @@ import {
   createLambdaDeploymentPlans,
   DeploymentPlanError,
   deployNewLambdaFunction,
+  invokeDeployedLambda,
   LambdaDeploymentError,
+  LambdaInvocationError,
   preflightLambdaDeployment,
   type AwsPreflightClients,
   type LambdaDeploymentPlan,
   type LambdaCreateClient,
+  type LambdaInvokeClient,
 } from "../src/aws/lambda-deployer";
 import { generateFusionHandlers } from "../src/generator/code-generator";
 import { WorkflowGraph } from "../src/graph/workflow-graph";
@@ -280,6 +283,115 @@ describe("createLambdaDeploymentPlans", () => {
           },
         },
       )).rejects.toBeInstanceOf(LambdaDeploymentError);
+    });
+
+    describe("invokeDeployedLambda", () => {
+      function createInvokeClient(
+        overrides: Partial<LambdaInvokeClient> = {},
+      ): LambdaInvokeClient {
+        return {
+          getFunctionVersion: async () => "1",
+          invoke: async () => ({
+            statusCode: 200,
+            functionError: undefined,
+            executedVersion: "1",
+            payload: Buffer.from(JSON.stringify({ ok: true })),
+            logResult: Buffer.from("START\nEND\n").toString("base64"),
+          }),
+          ...overrides,
+        };
+      }
+
+      it("requires explicit approval before any AWS read or invoke", async () => {
+        const getFunctionVersion = jest.fn();
+        const invoke = jest.fn();
+        await expect(invokeDeployedLambda({
+          functionName: "checkout-fused",
+          region: "us-east-1",
+          expectedVersion: "1",
+          approveInvoke: false,
+          event: {},
+        }, { getFunctionVersion, invoke })).rejects.toThrow("--approve-invoke");
+        expect(getFunctionVersion).not.toHaveBeenCalled();
+        expect(invoke).not.toHaveBeenCalled();
+      });
+
+      it("pins the published version and decodes payload and logs", async () => {
+        const invoke = jest.fn(async (
+          functionName: string,
+          qualifier: string,
+          payload: Uint8Array,
+        ) => {
+          expect(functionName).toBe("checkout-fused");
+          expect(qualifier).toBe("1");
+          expect(JSON.parse(Buffer.from(payload).toString("utf8")))
+            .toEqual({ orderId: "order-1" });
+          return {
+            statusCode: 200,
+            functionError: undefined,
+            executedVersion: "1",
+            payload: Buffer.from(JSON.stringify({ processed: true })),
+            logResult: Buffer.from("START\nREPORT\n").toString("base64"),
+          };
+        });
+
+        await expect(invokeDeployedLambda({
+          functionName: "checkout-fused",
+          region: "us-east-1",
+          expectedVersion: "1",
+          approveInvoke: true,
+          event: { orderId: "order-1" },
+        }, createInvokeClient({ invoke }))).resolves.toEqual({
+          functionName: "checkout-fused",
+          version: "1",
+          statusCode: 200,
+          payload: { processed: true },
+          logs: "START\nREPORT\n",
+        });
+      });
+
+      it("rejects version mismatches before invocation", async () => {
+        const invoke = jest.fn();
+        await expect(invokeDeployedLambda({
+          functionName: "checkout-fused",
+          region: "us-east-1",
+          expectedVersion: "1",
+          approveInvoke: true,
+          event: {},
+        }, createInvokeClient({
+          getFunctionVersion: async () => "2",
+          invoke,
+        }))).rejects.toThrow('Lambda version mismatch: expected "1", got "2"');
+        expect(invoke).not.toHaveBeenCalled();
+      });
+
+      it("surfaces Lambda function errors with the response payload", async () => {
+        await expect(invokeDeployedLambda({
+          functionName: "checkout-fused",
+          region: "us-east-1",
+          expectedVersion: "1",
+          approveInvoke: true,
+          event: {},
+        }, createInvokeClient({
+          invoke: async () => ({
+            statusCode: 200,
+            functionError: "Unhandled",
+            executedVersion: "1",
+            payload: Buffer.from(JSON.stringify({ errorMessage: "failed" })),
+            logResult: undefined,
+          }),
+        }))).rejects.toThrow("Lambda function error (Unhandled)");
+      });
+
+      it("rejects payloads over the synchronous invocation limit", async () => {
+        await expect(invokeDeployedLambda({
+          functionName: "checkout-fused",
+          region: "us-east-1",
+          expectedVersion: "1",
+          approveInvoke: true,
+          event: { content: "a".repeat(6 * 1024 * 1024) },
+        }, createInvokeClient())).rejects.toBeInstanceOf(LambdaInvocationError);
+      });
     });
   });
 });

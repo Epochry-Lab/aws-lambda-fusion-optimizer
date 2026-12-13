@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 
 import { Command } from "commander";
+import { readFile } from "node:fs/promises";
 
 import {
   createLambdaDeploymentPlans,
   deployNewLambdaFunction,
+  invokeDeployedLambda,
   preflightLambdaDeployment,
   type AwsPreflightResult,
   type LambdaDeploymentResult,
+  type LambdaInvocationResult,
   type LambdaDeploymentPlan,
 } from "../aws/lambda-deployer";
 import { generateFusionHandlers } from "../generator/code-generator";
@@ -28,6 +31,13 @@ export interface CliDependencies {
       readonly expectedZipSha256: string;
     },
   ) => Promise<LambdaDeploymentResult>;
+  readonly invokeFunction?: (options: {
+    readonly functionName: string;
+    readonly region: string;
+    readonly expectedVersion: string;
+    readonly approveInvoke: boolean;
+    readonly event: unknown;
+  }) => Promise<LambdaInvocationResult>;
 }
 
 const defaultDependencies: CliDependencies = {
@@ -328,6 +338,53 @@ export function createProgram(
         dependencies.writeOutput(JSON.stringify({
           workflow: workflow.name,
           deployment: result,
+        }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("invoke-test")
+    .description("Invoke one exact published Lambda version with a JSON event")
+    .argument("<workflow-file>", "workflow containing the AWS region")
+    .requiredOption("--function-name <name>", "deployed Lambda function name")
+    .requiredOption("--payload <file>", "path to a JSON test-event file")
+    .requiredOption(
+      "--expected-version <version>",
+      "exact published Lambda version",
+    )
+    .option("--approve-invoke", "approve executing the Lambda", false)
+    .action(async (
+      workflowFile: string,
+      options: {
+        functionName: string;
+        payload: string;
+        expectedVersion: string;
+        approveInvoke: boolean;
+      },
+    ) => {
+      try {
+        const workflow = await parseWorkflowFile(workflowFile);
+        if (workflow.deployment === undefined) {
+          throw new Error("Workflow deployment settings are required");
+        }
+        const event = JSON.parse(
+          await readFile(options.payload, "utf8"),
+        ) as unknown;
+        const invoke = dependencies.invokeFunction ?? invokeDeployedLambda;
+        const result = await invoke({
+          functionName: options.functionName,
+          region: workflow.deployment.region,
+          expectedVersion: options.expectedVersion,
+          approveInvoke: options.approveInvoke,
+          event,
+        });
+
+        dependencies.writeOutput(JSON.stringify({
+          workflow: workflow.name,
+          invocation: result,
         }, null, 2));
       } catch (error) {
         dependencies.writeError(getErrorMessage(error));

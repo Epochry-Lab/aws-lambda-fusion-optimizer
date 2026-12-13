@@ -743,6 +743,34 @@ Success output includes the function ARN, published version, `Active` state, and
 
 The new Lambda is not yet invoked, benchmarked, connected to Step Functions, or automatically rolled back. Those operations require separate reviewed checkpoints.
 
+## Checkpoint 20: Guarded post-deploy invocation
+
+Status: complete
+
+`invoke-test` can synchronously invoke one exact published Lambda version using an event loaded from a JSON file.
+
+### Explicit invocation approval
+
+The command requires `--approve-invoke`. Without it, no AWS read or invoke API is called. Invocation is treated as a potentially side-effecting operation even though it does not change Lambda configuration.
+
+### Published-version pinning
+
+The user supplies `--expected-version`. The optimizer first calls `GetFunction` with that qualifier and refuses to invoke if AWS does not return the exact version. It never invokes `$LATEST` implicitly.
+
+In plain language, the test runs the exact sealed release, not whichever code happens to be newest.
+
+### Payload handling
+
+The command reads a JSON file, parses it locally, serializes it as UTF-8, and rejects payloads beyond Lambda's 6 MB synchronous request limit before contacting AWS.
+
+### Response and logs
+
+Lambda `Invoke` runs with `RequestResponse` and `LogType: Tail`. The optimizer decodes the JSON payload and base64 log tail. A `FunctionError` response becomes a failed command and includes the returned error payload.
+
+### Current boundary
+
+Invocation verifies one output but does not yet compare that output with execution of the original unfused handlers. Real invocation also requires valid AWS credentials and an already deployed function/version.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -796,7 +824,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 17. **AWS deployment contract** — complete.
 18. **AWS preflight** — complete.
 19. **Create Lambda** — complete; implemented and fake-client tested, not run against AWS.
-20. **Post-deploy verification** — next; invoke the new function with an explicit test event and compare output.
+20. **Post-deploy invocation** — complete; implemented and fake-client tested.
+21. **Output comparison** — next; compare original-chain and fused-function results for the same event.
 
 ## Glossary
 

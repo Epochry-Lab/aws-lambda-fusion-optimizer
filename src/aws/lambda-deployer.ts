@@ -7,6 +7,7 @@ import {
 import {
   CreateFunctionCommand,
   GetFunctionCommand,
+  InvokeCommand,
   LambdaClient,
   ResourceNotFoundException,
   waitUntilFunctionActiveV2,
@@ -96,6 +97,39 @@ export class LambdaDeploymentError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = "LambdaDeploymentError";
+  }
+}
+
+export interface LambdaInvokeClient {
+  readonly getFunctionVersion: (
+    functionName: string,
+    qualifier: string,
+  ) => Promise<string | undefined>;
+  readonly invoke: (
+    functionName: string,
+    qualifier: string,
+    payload: Uint8Array,
+  ) => Promise<{
+    statusCode: number | undefined;
+    functionError: string | undefined;
+    executedVersion: string | undefined;
+    payload: Uint8Array | undefined;
+    logResult: string | undefined;
+  }>;
+}
+
+export interface LambdaInvocationResult {
+  readonly functionName: string;
+  readonly version: string;
+  readonly statusCode: number;
+  readonly payload: unknown;
+  readonly logs: string;
+}
+
+export class LambdaInvocationError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "LambdaInvocationError";
   }
 }
 
@@ -231,6 +265,7 @@ export async function deployNewLambdaFunction(
       "Creating a Lambda requires explicit --approve-create confirmation",
     );
   }
+
   if (!/^[a-fA-F0-9]{64}$/.test(options.expectedZipSha256)) {
     throw new LambdaDeploymentError(
       "Expected ZIP SHA-256 must contain exactly 64 hexadecimal characters",
@@ -279,6 +314,94 @@ export async function deployNewLambdaFunction(
     }
     throw new LambdaDeploymentError(
       `Lambda creation failed: ${getErrorMessage(error)}`,
+      { cause: error },
+    );
+  }
+}
+
+export async function invokeDeployedLambda(
+  options: {
+    readonly functionName: string;
+    readonly region: string;
+    readonly expectedVersion: string;
+    readonly approveInvoke: boolean;
+    readonly event: unknown;
+  },
+  client?: LambdaInvokeClient,
+): Promise<LambdaInvocationResult> {
+  if (!options.approveInvoke) {
+    throw new LambdaInvocationError(
+      "Invoking a Lambda requires explicit --approve-invoke confirmation",
+    );
+  }
+  if (!/^[1-9]\d*$/.test(options.expectedVersion)) {
+    throw new LambdaInvocationError(
+      "Expected version must be a positive published Lambda version",
+    );
+  }
+
+  const payload = Buffer.from(JSON.stringify(options.event), "utf8");
+  const maximumRequestBytes = 6 * 1024 * 1024;
+  if (payload.byteLength > maximumRequestBytes) {
+    throw new LambdaInvocationError(
+      `Invocation payload exceeds the 6 MB synchronous limit: ${payload.byteLength} bytes`,
+    );
+  }
+
+  const invokeClient = client ?? createLambdaInvokeClient(options.region);
+  try {
+    const configuredVersion = await invokeClient.getFunctionVersion(
+      options.functionName,
+      options.expectedVersion,
+    );
+    if (configuredVersion !== options.expectedVersion) {
+      throw new LambdaInvocationError(
+        `Lambda version mismatch: expected "${options.expectedVersion}", got "${configuredVersion ?? "missing"}"`,
+      );
+    }
+
+    const response = await invokeClient.invoke(
+      options.functionName,
+      options.expectedVersion,
+      payload,
+    );
+    const responseText = response.payload === undefined
+      ? ""
+      : Buffer.from(response.payload).toString("utf8");
+    const decodedPayload = parseInvocationPayload(responseText);
+    const logs = response.logResult === undefined
+      ? ""
+      : Buffer.from(response.logResult, "base64").toString("utf8");
+
+    if (response.functionError !== undefined) {
+      throw new LambdaInvocationError(
+        `Lambda function error (${response.functionError}): ${responseText || "no payload"}`,
+      );
+    }
+    if (response.statusCode === undefined || response.executedVersion === undefined) {
+      throw new LambdaInvocationError(
+        "Lambda invocation response was missing status code or executed version",
+      );
+    }
+    if (response.executedVersion !== options.expectedVersion) {
+      throw new LambdaInvocationError(
+        `Lambda executed unexpected version "${response.executedVersion}"`,
+      );
+    }
+
+    return {
+      functionName: options.functionName,
+      version: response.executedVersion,
+      statusCode: response.statusCode,
+      payload: decodedPayload,
+      logs,
+    };
+  } catch (error) {
+    if (error instanceof LambdaInvocationError) {
+      throw error;
+    }
+    throw new LambdaInvocationError(
+      `Lambda invocation failed: ${getErrorMessage(error)}`,
       { cause: error },
     );
   }
@@ -344,6 +467,50 @@ function createLambdaCreateClient(region: string): LambdaCreateClient {
       );
     },
   };
+}
+
+function createLambdaInvokeClient(region: string): LambdaInvokeClient {
+  const lambda = new LambdaClient({ region });
+
+  return {
+    getFunctionVersion: async (functionName, qualifier) => {
+      const response = await lambda.send(new GetFunctionCommand({
+        FunctionName: functionName,
+        Qualifier: qualifier,
+      }));
+      return response.Configuration?.Version;
+    },
+    invoke: async (functionName, qualifier, payload) => {
+      const response = await lambda.send(new InvokeCommand({
+        FunctionName: functionName,
+        Qualifier: qualifier,
+        InvocationType: "RequestResponse",
+        LogType: "Tail",
+        Payload: payload,
+      }));
+      return {
+        statusCode: response.StatusCode,
+        functionError: response.FunctionError,
+        executedVersion: response.ExecutedVersion,
+        payload: response.Payload,
+        logResult: response.LogResult,
+      };
+    },
+  };
+}
+
+function parseInvocationPayload(payload: string): unknown {
+  if (payload === "") {
+    return null;
+  }
+  try {
+    return JSON.parse(payload) as unknown;
+  } catch (error) {
+    throw new LambdaInvocationError(
+      "Lambda response payload was not valid JSON",
+      { cause: error },
+    );
+  }
 }
 
 function extractRoleName(roleArn: string): string {
