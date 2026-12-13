@@ -144,6 +144,18 @@ npm run dev -- plan-deployment examples\sequential.yaml `
 
 The command reports runtime, architecture, region, role, handler, timeout, memory, ZIP path, byte size, and SHA-256. It prints `"contactsAws": false` and does not call AWS or modify existing functions.
 
+## Run read-only AWS preflight
+
+After configuring AWS credentials, verify the caller identity, IAM role, and create-only function-name availability:
+
+```powershell
+npm run dev -- preflight-deployment examples\sequential.yaml `
+  --source-root examples `
+  --output-dir generated
+```
+
+Preflight only calls `sts:GetCallerIdentity`, `iam:GetRole`, and `lambda:GetFunction`. It fails if a planned function name already exists and never creates, updates, or deletes AWS resources.
+
 ## Examples
 
 | File | Structure | Expected result |

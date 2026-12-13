@@ -2,7 +2,12 @@
 
 import { Command } from "commander";
 
-import { createLambdaDeploymentPlans } from "../aws/lambda-deployer";
+import {
+  createLambdaDeploymentPlans,
+  preflightLambdaDeployment,
+  type AwsPreflightResult,
+  type LambdaDeploymentPlan,
+} from "../aws/lambda-deployer";
 import { generateFusionHandlers } from "../generator/code-generator";
 import { WorkflowGraph } from "../graph/workflow-graph";
 import { findFusionGroups } from "../optimizer/fusion-engine";
@@ -11,6 +16,9 @@ import { parseWorkflowFile } from "../parser/workflow-parser";
 export interface CliDependencies {
   readonly writeOutput: (message: string) => void;
   readonly writeError: (message: string) => void;
+  readonly preflightDeployment?: (
+    plans: readonly LambdaDeploymentPlan[],
+  ) => Promise<AwsPreflightResult>;
 }
 
 const defaultDependencies: CliDependencies = {
@@ -172,6 +180,64 @@ export function createProgram(
           workflow: workflow.name,
           contactsAws: false,
           deploymentPlans: plans,
+        }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("preflight-deployment")
+    .description("Run strict read-only AWS checks for a deployment plan")
+    .argument("<workflow-file>", "path to the workflow YAML file")
+    .requiredOption(
+      "--source-root <directory>",
+      "root directory for source.module paths",
+    )
+    .requiredOption(
+      "--output-dir <directory>",
+      "directory for generated handlers and ZIPs",
+    )
+    .option(
+      "--min-improvement <percent>",
+      "minimum estimated percentage improvement",
+      parseImprovementPercent,
+      0,
+    )
+    .action(async (
+      workflowFile: string,
+      options: {
+        sourceRoot: string;
+        outputDir: string;
+        minImprovement: number;
+      },
+    ) => {
+      try {
+        const workflow = await parseWorkflowFile(workflowFile);
+        const graph = new WorkflowGraph(workflow);
+        const groups = findFusionGroups(graph).filter(
+          (group) => group.estimatedImprovementPercent
+            >= options.minImprovement,
+        );
+        const artifacts = await generateFusionHandlers(
+          groups,
+          options.sourceRoot,
+          options.outputDir,
+          { zip: true },
+        );
+        const plans = await createLambdaDeploymentPlans(
+          artifacts,
+          workflow.deployment,
+        );
+        const preflight = await (
+          dependencies.preflightDeployment ?? preflightLambdaDeployment
+        )(plans);
+
+        dependencies.writeOutput(JSON.stringify({
+          workflow: workflow.name,
+          deploymentPlans: plans,
+          preflight,
         }, null, 2));
       } catch (error) {
         dependencies.writeError(getErrorMessage(error));

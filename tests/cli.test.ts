@@ -163,4 +163,48 @@ describe("optimize command", () => {
       await rm(outputDirectory, { recursive: true, force: true });
     }
   });
+
+  it("prints an injected read-only AWS preflight result", async () => {
+    const output: string[] = [];
+    const outputDirectory = await mkdtemp(join(tmpdir(), "fusion-preflight-"));
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+    const sourceRoot = join(__dirname, "..", "examples");
+
+    try {
+      await runCli([
+        "node",
+        "lambda-fusion",
+        "preflight-deployment",
+        workflowFile,
+        "--source-root",
+        sourceRoot,
+        "--output-dir",
+        outputDirectory,
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+        preflightDeployment: async (plans) => ({
+          contactsAws: true,
+          readOnly: true,
+          callerIdentity: {
+            account: "123456789012",
+            arn: "arn:aws:iam::123456789012:user/tester",
+            userId: "AIDATEST",
+          },
+          roleArn: plans[0]!.roleArn,
+          availableFunctionNames: plans.map((plan) => plan.functionName),
+        }),
+      });
+
+      const result = JSON.parse(output[0] ?? "") as {
+        preflight: { contactsAws: boolean; readOnly: boolean };
+      };
+      expect(result.preflight).toMatchObject({
+        contactsAws: true,
+        readOnly: true,
+      });
+    } finally {
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
+  });
 });

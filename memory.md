@@ -674,6 +674,38 @@ The plan records the deployment ZIP's byte size and SHA-256 hash. The hash acts 
 
 The role ARN and region are validated structurally but not checked against an AWS account. The next AWS-facing checkpoint can use read-only API calls before any create operation.
 
+## Checkpoint 18: Read-only AWS preflight
+
+Status: complete
+
+`preflight-deployment` performs three AWS checks without changing resources:
+
+1. STS `GetCallerIdentity` confirms which AWS account and principal the credentials represent.
+2. IAM `GetRole` confirms the configured Lambda execution role exists and returns the expected ARN.
+3. Lambda `GetFunction` checks whether each proposed create-only function name is available.
+
+### Strict name conflicts
+
+If `GetFunction` finds an existing Lambda with the proposed name, preflight fails. The optimizer does not silently switch from create to update.
+
+In plain language, the tool checks that the intended parking space is empty; it will not move or overwrite the car already there.
+
+### Read-only guarantee
+
+The preflight implementation uses no create, update, publish, invoke, or delete commands. Its output includes `contactsAws: true` and `readOnly: true` so AWS contact is explicit.
+
+### Credential errors
+
+Missing credentials, expired sessions, and denied permissions produce an `AWS preflight failed` error. They are not treated as successful checks or as proof that a role or name is available.
+
+### Test isolation
+
+Automated tests inject fake STS, IAM, and Lambda clients. The test suite never reads local AWS credentials or contacts an AWS account.
+
+### Current boundary
+
+Preflight does not deploy the ZIP. Creating a Lambda requires a separate explicit command and user approval in a later checkpoint.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -725,8 +757,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 15. **Dependency bundling** — complete.
 16. **Deployment ZIP** — complete.
 17. **AWS deployment contract** — complete.
-18. **AWS preflight** — next; use read-only APIs to verify identity, role, region, name availability, and ZIP limits.
-19. **Create Lambda** — pending; require explicit approval and create new functions only.
+18. **AWS preflight** — complete.
+19. **Create Lambda** — next; require explicit approval and create new functions only.
 
 ## Glossary
 
