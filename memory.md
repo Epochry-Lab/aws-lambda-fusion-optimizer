@@ -829,6 +829,23 @@ Sensitive account identifiers and account-specific ARNs are intentionally omitte
 
 The deployed function has not yet been invoked. Invocation requires separate explicit approval and uses the version-pinned `invoke-test` command.
 
+## First successful sandbox invocation
+
+Status: complete
+
+After separate human approval, the version-pinned `invoke-test` command invoked published version 1 of the sandbox fused Lambda with the example event.
+
+The live result confirmed:
+
+- HTTP status code 200.
+- AWS executed version 1 rather than `$LATEST`.
+- The event passed through validate, charge, and receipt in order.
+- The expected `charged` and `receiptSent` values were returned.
+- Lambda tail logs were requested and decoded successfully.
+- The logs reported cold-start initialization, execution duration, billed duration, and memory usage.
+
+Request IDs and account-specific identifiers are intentionally not recorded. This single smoke test proves the generated ZIP can run in AWS Lambda; it is not yet a statistically meaningful benchmark or an output comparison against the original unfused AWS workflow.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
