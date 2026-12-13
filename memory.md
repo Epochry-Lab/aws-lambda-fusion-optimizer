@@ -967,6 +967,16 @@ This is a client-sequential observed comparison, not a Step Functions benchmark.
 
 The original unfixed comparison resources remain untouched. Cleanup or deletion requires a separate explicit approval.
 
+## Sandbox cost cleanup
+
+Status: complete
+
+Before pausing work, all project-created sandbox Lambda functions were deleted, including the fused function, the initial original comparison functions, and the corrected original comparison functions. Their matching CloudWatch log groups were also deleted.
+
+Deletion was verified by checking that every exact Lambda name and log-group name no longer existed. The IAM user, local AWS profile, execution role, ignored deployment plans, generated ZIPs, and ignored benchmark statistics were retained so work can resume later without storing billable Lambda or log resources.
+
+The temporary `lambda:DeleteFunction` and CloudWatch Logs cleanup permissions can now be removed from the deployer policy if desired.
+
 ## First successful live output-equivalence check
 
 Status: complete
