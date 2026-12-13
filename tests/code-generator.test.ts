@@ -13,6 +13,7 @@ import { unzipSync } from "fflate";
 import {
   CodeGenerationError,
   generateFusionHandlers,
+  generateOriginalHandlers,
 } from "../src/generator/code-generator";
 import { WorkflowGraph } from "../src/graph/workflow-graph";
 import { findFusionGroups } from "../src/optimizer/fusion-engine";
@@ -208,5 +209,42 @@ describe("generateFusionHandlers", () => {
         requestId: "zip-request",
         trace: ["validate", "charge", "receipt"],
       });
+  });
+
+  it("packages each original handler as an independent Lambda", async () => {
+    const examplesDirectory = join(__dirname, "..", "examples");
+    const workflow = await parseWorkflowFile(join(
+      examplesDirectory,
+      "sequential.yaml",
+    ));
+    const artifacts = await generateOriginalHandlers(
+      workflow,
+      examplesDirectory,
+      outputDirectory,
+      { zip: true },
+    );
+
+    expect(artifacts.map((artifact) => artifact.functionName)).toEqual([
+      "sequential-validate-original",
+      "sequential-charge-original",
+      "sequential-receipt-original",
+    ]);
+    let event: Record<string, unknown> = { orderId: "original-order" };
+    for (const artifact of artifacts) {
+      expect(artifact.zipFile).toBeDefined();
+      const sourceModule = require(artifact.handlerFile) as {
+        handler: (
+          event: Record<string, unknown>,
+          context: object,
+        ) => Promise<Record<string, unknown>> | Record<string, unknown>;
+      };
+      event = await sourceModule.handler(event, { requestId: "original" });
+    }
+    expect(event).toMatchObject({
+      orderId: "original-order",
+      charged: true,
+      receiptSent: true,
+      trace: ["validate", "charge", "receipt"],
+    });
   });
 });

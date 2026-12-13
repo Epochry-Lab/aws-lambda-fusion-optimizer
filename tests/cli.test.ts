@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -159,6 +159,53 @@ describe("optimize command", () => {
       expect(result.deploymentPlans[0]?.action).toBe("create");
       expect(result.deploymentPlans[0]?.zipSha256)
         .toMatch(/^[a-f0-9]{64}$/);
+    } finally {
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("saves three preflighted original deployment plans", async () => {
+    const output: string[] = [];
+    const outputDirectory = await mkdtemp(join(tmpdir(), "original-plan-"));
+    const reportFile = join(outputDirectory, "original.deployment-plan.json");
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+    const sourceRoot = join(__dirname, "..", "examples");
+
+    try {
+      await runCli([
+        "node",
+        "lambda-fusion",
+        "plan-original-deployment",
+        workflowFile,
+        "--source-root",
+        sourceRoot,
+        "--output-dir",
+        outputDirectory,
+        "--report",
+        reportFile,
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+        preflightDeployment: async (plans) => ({
+          contactsAws: true,
+          readOnly: true,
+          callerIdentity: {
+            account: "123456789012",
+            arn: "arn:aws:iam::123456789012:user/tester",
+            userId: "AIDATEST",
+          },
+          roleArn: plans[0]!.roleArn,
+          availableFunctionNames: plans.map((plan) => plan.functionName),
+        }),
+      });
+
+      const report = JSON.parse(await readFile(reportFile, "utf8")) as {
+        deploymentPlans: Array<{ action: string; functionName: string }>;
+      };
+      expect(report.deploymentPlans).toHaveLength(3);
+      expect(report.deploymentPlans.every((plan) => plan.action === "create"))
+        .toBe(true);
+      expect(JSON.parse(output[0] ?? "").deploymentPlans).toHaveLength(3);
     } finally {
       await rm(outputDirectory, { recursive: true, force: true });
     }

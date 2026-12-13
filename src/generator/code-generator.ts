@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { zipSync, type Zippable } from "fflate";
 
 import type { FusionGroup } from "../optimizer/fusion-engine";
+import type { Workflow } from "../parser/workflow-parser";
 
 export interface GeneratedHandler {
   readonly functionName: string;
@@ -131,6 +132,94 @@ export async function generateFusionHandlers(
   }
 
   return artifacts;
+}
+
+export async function generateOriginalHandlers(
+  workflow: Workflow,
+  sourceRoot: string,
+  outputDirectory: string,
+  options: GenerationOptions = {},
+): Promise<GeneratedHandler[]> {
+  const resolvedSourceRoot = resolve(sourceRoot);
+  const prepared = await Promise.all(workflow.steps.map(async (step) => {
+    if (step.source === undefined) {
+      throw new CodeGenerationError(
+        `Step "${step.id}" is missing source handler metadata`,
+      );
+    }
+    const modulePath = resolveSourceModule(
+      resolvedSourceRoot,
+      step.source.module,
+    );
+    const bundle = await bundleSourceModule(step.id, modulePath);
+    validateHandlerExport(
+      step.id,
+      modulePath,
+      step.source.export,
+      bundle,
+    );
+    return {
+      functionName: createOriginalFunctionName(workflow.name, step.id),
+      stepId: step.id,
+      exportName: step.source.export,
+      bundle,
+    };
+  }));
+
+  const artifacts: GeneratedHandler[] = [];
+  for (const handler of prepared) {
+    const artifactDirectory = resolve(outputDirectory, handler.functionName);
+    const handlerFile = resolve(artifactDirectory, "index.js");
+    const sourceFile = resolve(artifactDirectory, "source", "index.js");
+    const manifestFile = resolve(artifactDirectory, "original-manifest.json");
+    const zipFile = `${artifactDirectory}.zip`;
+    await rm(artifactDirectory, { recursive: true, force: true });
+    await rm(zipFile, { force: true });
+    await mkdir(dirname(sourceFile), { recursive: true });
+    await writeFile(sourceFile, handler.bundle);
+    await writeFile(
+      handlerFile,
+      [
+        '"use strict";',
+        "",
+        `exports.handler = require("./source/index.js")[${JSON.stringify(handler.exportName)}];`,
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    await writeFile(
+      manifestFile,
+      JSON.stringify({
+        functionName: handler.functionName,
+        handler: "index.handler",
+        stepId: handler.stepId,
+        sourceExport: handler.exportName,
+        sourceType: "original",
+      }, null, 2),
+      "utf8",
+    );
+    const artifact: GeneratedHandler = {
+      functionName: handler.functionName,
+      handlerFile,
+      handlerExport: "handler",
+      manifestFile,
+    };
+    if (options.zip === true) {
+      await writeFile(zipFile, await createArtifactZip(artifactDirectory));
+      artifacts.push({ ...artifact, zipFile });
+    } else {
+      artifacts.push(artifact);
+    }
+  }
+  return artifacts;
+}
+
+function createOriginalFunctionName(workflowName: string, stepId: string): string {
+  return `${workflowName}-${stepId}-original`
+    .replace(/[^A-Za-z0-9-_]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 64);
 }
 
 async function createArtifactZip(

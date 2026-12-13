@@ -215,6 +215,19 @@ npm run dev -- benchmark generated\sequential.aws.yaml `
 
 The command parses Lambda `REPORT` logs and summarizes execution duration, billed duration, and initialization duration when present. Immediate samples are labeled `observed-not-controlled-cold-warm`; they do not guarantee a cold start or a warm environment.
 
+## Plan original-function comparison resources
+
+Generate one standalone ZIP per original workflow step, run read-only preflight, and save the detailed ignored plan:
+
+```powershell
+npm run dev -- plan-original-deployment generated\sequential.aws.yaml `
+  --source-root examples `
+  --output-dir generated `
+  --report generated\original.deployment-plan.json
+```
+
+This command does not create resources. It produces deterministic original-function ZIPs and create-only plans for later approved deployment.
+
 ## Examples
 
 | File | Structure | Expected result |

@@ -921,6 +921,16 @@ The model's 265 ms fused estimate includes assumed cold-start and invocation ove
 
 A meaningful optimization comparison still requires equivalent measurements for the original AWS workflow and a controlled method for collecting initialization-bearing and reused-environment samples.
 
+## Original-function comparison planning
+
+Status: preflight complete; deployment pending explicit approval
+
+The project can now package every original workflow step as an independent standalone Lambda ZIP. Each ZIP keeps the source handler's dependencies bundled and exposes the standard `index.handler` entry point.
+
+The real sandbox planning command generated three create-only original-function plans, verified the execution role, and confirmed all three proposed names were available. The detailed plan, hashes, account identifiers, and local paths were saved under ignored `generated/` storage rather than committed.
+
+No original Lambda was created during this planning step. Creating the three comparison resources requires separate human approval of their exact names and ZIP hashes.
+
 ## First successful live output-equivalence check
 
 Status: complete

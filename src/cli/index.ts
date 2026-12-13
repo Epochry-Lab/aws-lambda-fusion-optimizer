@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { Command } from "commander";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 import {
   benchmarkObservedInvocations,
@@ -17,7 +17,10 @@ import {
   type LambdaInvocationResult,
   type LambdaDeploymentPlan,
 } from "../aws/lambda-deployer";
-import { generateFusionHandlers } from "../generator/code-generator";
+import {
+  generateFusionHandlers,
+  generateOriginalHandlers,
+} from "../generator/code-generator";
 import { WorkflowGraph } from "../graph/workflow-graph";
 import { findFusionGroups } from "../optimizer/fusion-engine";
 import { parseWorkflowFile } from "../parser/workflow-parser";
@@ -204,6 +207,46 @@ export function createProgram(
           contactsAws: false,
           deploymentPlans: plans,
         }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("plan-original-deployment")
+    .description("Generate and preflight create-only original Lambda plans")
+    .argument("<workflow-file>", "path to the workflow YAML file")
+    .requiredOption("--source-root <directory>", "root for source modules")
+    .requiredOption("--output-dir <directory>", "artifact output directory")
+    .requiredOption("--report <file>", "ignored JSON plan report path")
+    .action(async (
+      workflowFile: string,
+      options: { sourceRoot: string; outputDir: string; report: string },
+    ) => {
+      try {
+        const workflow = await parseWorkflowFile(workflowFile);
+        const artifacts = await generateOriginalHandlers(
+          workflow,
+          options.sourceRoot,
+          options.outputDir,
+          { zip: true },
+        );
+        const plans = await createLambdaDeploymentPlans(
+          artifacts,
+          workflow.deployment,
+        );
+        const preflight = await (
+          dependencies.preflightDeployment ?? preflightLambdaDeployment
+        )(plans);
+        const report = {
+          workflow: workflow.name,
+          generatedAt: new Date().toISOString(),
+          deploymentPlans: plans,
+          preflight,
+        };
+        await writeFile(options.report, JSON.stringify(report, null, 2), "utf8");
+        dependencies.writeOutput(JSON.stringify(report, null, 2));
       } catch (error) {
         dependencies.writeError(getErrorMessage(error));
         process.exitCode = 1;

@@ -3,6 +3,8 @@ dist/
 generated/*/
 generated/*.zip
 generated/*.aws.yaml
+generated/*.benchmark.json
+generated/*.deployment-plan.json
 coverage/
 *.log
 .env
