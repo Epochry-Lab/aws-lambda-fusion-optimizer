@@ -870,6 +870,57 @@ The deployed side reuses guarded, approved, version-pinned invocation. The compa
 
 Exact equality works for deterministic JSON outputs. Workflows that intentionally include timestamps, random IDs, or environment-specific values will need an explicitly reviewed normalization policy in a future checkpoint.
 
+## Checkpoint 22: Observed Lambda performance benchmark
+
+Status: complete
+
+The `benchmark` command performs an explicitly approved number of immediate invocations against one exact published Lambda version and parses each Lambda `REPORT` log line.
+
+### Measurements
+
+For each sample, the benchmark records:
+
+- Handler duration.
+- Billed duration.
+- Configured memory.
+- Maximum memory used.
+- Initialization duration when Lambda reports it.
+
+The summary reports minimum, median, maximum, and average execution and billed durations. Initialization statistics include only samples where `Init Duration` appears.
+
+### Honest classification
+
+Immediate repeated invocations are labeled `observed-not-controlled-cold-warm`. Lambda may reuse or replace execution environments at its discretion. A sample with `Init Duration` is evidence of initialization, but the benchmark does not claim that every first sample is cold or every later sample is warm.
+
+### Model comparison
+
+The report includes the optimizer's estimated fused response time and the difference between that estimate and the observed median handler duration. These values measure different boundaries: the model includes configured platform overhead assumptions, while Lambda's `Duration` field measures handler execution. The difference must therefore be interpreted carefully.
+
+### Current boundary
+
+This checkpoint does not force cold starts, wait for environment expiry, create fresh versions, benchmark an unfused AWS workflow, or calculate statistically rigorous confidence intervals.
+
+## First live observed benchmark
+
+Status: complete
+
+After explicit approval, five immediate invocations of published sandbox version 1 were measured.
+
+Observed results:
+
+- Five samples completed successfully.
+- No sample included `Init Duration`, so none can be identified as an observed initialization sample.
+- Handler duration ranged from 2.23 ms to 260.77 ms.
+- Median handler duration was 59.97 ms.
+- Average handler duration was 90.61 ms.
+- Median billed duration was 60 ms.
+
+The wide range demonstrates why a five-sample immediate run is only a smoke benchmark. Lambda scheduling, environment reuse, runtime activity, and measurement noise can affect individual calls.
+
+The model's 265 ms fused estimate includes assumed cold-start and invocation overhead, while Lambda's `Duration` field measures handler execution. The observed median was therefore lower by 205.03 ms, but this is not evidence that the model is wrong; the two values measure different boundaries and no initialization duration appeared in these samples.
+
+A meaningful optimization comparison still requires equivalent measurements for the original AWS workflow and a controlled method for collecting initialization-bearing and reused-environment samples.
+
 ## First successful live output-equivalence check
 
 Status: complete
@@ -938,7 +989,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 19. **Create Lambda** — complete; implemented and fake-client tested, not run against AWS.
 20. **Post-deploy invocation** — complete; implemented and fake-client tested.
 21. **Output comparison** — complete.
-22. **Performance benchmark** — next; collect repeated cold/warm measurements and compare them with estimates.
+22. **Observed performance benchmark** — complete.
+23. **Controlled comparison** — next; benchmark original AWS workflow and fused Lambda under equivalent conditions.
 
 ## Glossary
 

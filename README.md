@@ -200,6 +200,21 @@ npm run dev -- compare-output generated\sequential.aws.yaml `
 
 The comparison uses exact deep equality after JSON normalization. A mismatch fails and reports the first differing JSON path, such as `$.charged`.
 
+## Benchmark observed Lambda samples
+
+Collect five immediate version-pinned samples:
+
+```powershell
+npm run dev -- benchmark generated\sequential.aws.yaml `
+  --function-name sequential-validate-receipt-fused `
+  --payload examples\test-event.json `
+  --expected-version 1 `
+  --samples 5 `
+  --approve-invoke
+```
+
+The command parses Lambda `REPORT` logs and summarizes execution duration, billed duration, and initialization duration when present. Immediate samples are labeled `observed-not-controlled-cold-warm`; they do not guarantee a cold start or a warm environment.
+
 ## Examples
 
 | File | Structure | Expected result |

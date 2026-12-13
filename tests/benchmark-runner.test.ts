@@ -1,8 +1,11 @@
 import { join } from "node:path";
 
 import {
+  benchmarkObservedInvocations,
+  BenchmarkError,
   compareFusionGroupOutput,
   OutputComparisonError,
+  parseLambdaReport,
 } from "../src/benchmark/benchmark-runner";
 import { WorkflowGraph } from "../src/graph/workflow-graph";
 import { findFusionGroups } from "../src/optimizer/fusion-engine";
@@ -56,5 +59,54 @@ describe("compareFusionGroupOutput", () => {
       { orderId: "order-1" },
       async () => ({ charged: false }),
     )).rejects.toBeInstanceOf(OutputComparisonError);
+  });
+});
+
+describe("observed Lambda benchmark", () => {
+  const warmReport =
+    "REPORT RequestId: warm\tDuration: 12.00 ms\tBilled Duration: 13 ms\tMemory Size: 128 MB\tMax Memory Used: 70 MB\t\n";
+  const coldReport =
+    "REPORT RequestId: cold\tDuration: 20.00 ms\tBilled Duration: 170 ms\tMemory Size: 128 MB\tMax Memory Used: 71 MB\tInit Duration: 149.50 ms\t\n";
+
+  it("parses warm and init-bearing REPORT lines", () => {
+    expect(parseLambdaReport(warmReport)).toEqual({
+      durationMs: 12,
+      billedDurationMs: 13,
+      memorySizeMb: 128,
+      maxMemoryUsedMb: 70,
+    });
+    expect(parseLambdaReport(coldReport)).toMatchObject({
+      durationMs: 20,
+      initDurationMs: 149.5,
+    });
+  });
+
+  it("summarizes observed samples without claiming controlled cold/warm", async () => {
+    const reports = [coldReport, warmReport, warmReport, warmReport, warmReport];
+    let index = 0;
+    await expect(benchmarkObservedInvocations(
+      5,
+      265,
+      async () => ({ logs: reports[index++]! }),
+    )).resolves.toEqual({
+      sampleCount: 5,
+      samplesWithInitDuration: 1,
+      durationMs: { min: 12, median: 12, max: 20, average: 13.6 },
+      billedDurationMs: { min: 13, median: 13, max: 170, average: 44.4 },
+      initDurationMs: { min: 149.5, median: 149.5, max: 149.5, average: 149.5 },
+      estimatedFusedResponseMs: 265,
+      medianMinusEstimateMs: -253,
+      classification: "observed-not-controlled-cold-warm",
+    });
+  });
+
+  it("rejects missing REPORT logs and invalid sample counts", async () => {
+    expect(() => parseLambdaReport("START\nEND\n"))
+      .toThrow("did not contain a REPORT line");
+    await expect(benchmarkObservedInvocations(
+      0,
+      265,
+      async () => ({ logs: warmReport }),
+    )).rejects.toBeInstanceOf(BenchmarkError);
   });
 });

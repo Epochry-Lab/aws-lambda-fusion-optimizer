@@ -361,4 +361,48 @@ describe("optimize command", () => {
       },
     });
   });
+
+  it("benchmarks injected REPORT logs", async () => {
+    const output: string[] = [];
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+    const payloadFile = join(__dirname, "..", "examples", "test-event.json");
+    let invocationCount = 0;
+
+    await runCli([
+      "node",
+      "lambda-fusion",
+      "benchmark",
+      workflowFile,
+      "--function-name",
+      "sequential-validate-receipt-fused",
+      "--payload",
+      payloadFile,
+      "--expected-version",
+      "1",
+      "--samples",
+      "5",
+      "--approve-invoke",
+    ], {
+      writeOutput: (message) => output.push(message),
+      writeError: () => undefined,
+      invokeFunction: async (options) => {
+        invocationCount += 1;
+        return {
+          functionName: options.functionName,
+          version: "1",
+          statusCode: 200,
+          payload: {},
+          logs:
+            "REPORT RequestId: test\tDuration: 10.00 ms\tBilled Duration: 11 ms\tMemory Size: 128 MB\tMax Memory Used: 70 MB\t\n",
+        };
+      },
+    });
+
+    expect(invocationCount).toBe(5);
+    expect(JSON.parse(output[0] ?? "").benchmark).toMatchObject({
+      sampleCount: 5,
+      durationMs: { median: 10 },
+      classification: "observed-not-controlled-cold-warm",
+    });
+  });
 });
