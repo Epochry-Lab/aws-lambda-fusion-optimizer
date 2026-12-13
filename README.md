@@ -228,6 +228,21 @@ npm run dev -- plan-original-deployment generated\sequential.aws.yaml `
 
 This command does not create resources. It produces deterministic original-function ZIPs and create-only plans for later approved deployment.
 
+After deploying approved original comparison functions, save a five-sample comparison report:
+
+```powershell
+npm run dev -- benchmark-comparison generated\sequential.aws.yaml `
+  --fused-function sequential-validate-receipt-fused `
+  --original-name-suffix async `
+  --payload examples\test-event.json `
+  --expected-version 1 `
+  --samples 5 `
+  --report generated\comparison.benchmark.json `
+  --approve-invoke
+```
+
+The report compares client-observed end-to-end time, summed Lambda duration, and summed billed duration. It is not a Step Functions benchmark because the benchmark client performs the original sequential orchestration.
+
 ## Examples
 
 | File | Structure | Expected result |

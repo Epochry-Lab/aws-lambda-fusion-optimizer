@@ -937,6 +937,36 @@ The first controlled comparison attempt exposed a real packaging issue: a source
 
 The original-function packager now wraps every source export in an async `index.handler`. This normalizes synchronous and Promise-returning source handlers for Lambda. Existing comparison resources were not updated or deleted; fresh create-only names with an explicit suffix were planned and preflighted for the corrected packages.
 
+## First original-versus-fused sandbox comparison
+
+Status: complete
+
+After explicit approval, three corrected original comparison Lambdas were created as published version 1 and waited until `Active`. Five samples were then collected for each variant:
+
+- Original variant: three version-pinned Lambda invocations in sequence for each sample.
+- Fused variant: one version-pinned Lambda invocation for each sample.
+
+Every sample produced exactly equivalent JSON output.
+
+Observed median results:
+
+- Original client-observed wall-clock time: 3040.24 ms.
+- Fused client-observed wall-clock time: 990.85 ms.
+- Median wall-clock saving: 2049.39 ms.
+- Median wall-clock improvement: 67.41%.
+- Original summed Lambda duration: 53.59 ms.
+- Fused Lambda duration: 15.44 ms.
+- Original summed billed duration: 55 ms.
+- Fused billed duration: 16 ms.
+
+One original-chain sample included initialization durations; no fused sample did. The detailed per-variant statistics are saved in ignored `generated/comparison.benchmark.json`.
+
+### Interpretation limits
+
+This is a client-sequential observed comparison, not a Step Functions benchmark. Network round trips from the local benchmark client dominate wall-clock time, especially because the original path makes three AWS API calls per sample and the fused path makes one. The result demonstrates the practical benefit of fewer remote invocations in this test setup, but it does not isolate Lambda execution, Step Functions orchestration, or controlled cold starts.
+
+The original unfixed comparison resources remain untouched. Cleanup or deletion requires a separate explicit approval.
+
 ## First successful live output-equivalence check
 
 Status: complete
