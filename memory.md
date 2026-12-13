@@ -809,6 +809,26 @@ No Lambda function or other AWS resource was created or modified during prefligh
 
 The next AWS write is the guarded create-only deployment. It requires explicit approval of the exact planned function name and deterministic ZIP SHA-256 before `CreateFunction` can run.
 
+## First successful sandbox Lambda deployment
+
+Status: complete
+
+After explicit human approval, the guarded `deploy` command created the first fused Lambda in the sandbox account.
+
+The deployment:
+
+- Selected one exact proposed function name.
+- Approved one exact deterministic ZIP SHA-256.
+- Reran strict preflight immediately before creation.
+- Used Lambda `CreateFunction` with `Publish: true`.
+- Published version 1.
+- Waited until Lambda reported `Active`.
+- Did not update, replace, invoke, or delete an existing resource.
+
+Sensitive account identifiers and account-specific ARNs are intentionally omitted from this repository. The local account-specific workflow and generated ZIP remain ignored by Git.
+
+The deployed function has not yet been invoked. Invocation requires separate explicit approval and uses the version-pinned `invoke-test` command.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
