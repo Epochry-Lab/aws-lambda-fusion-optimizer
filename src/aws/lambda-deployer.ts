@@ -5,9 +5,11 @@ import {
   GetRoleCommand,
 } from "@aws-sdk/client-iam";
 import {
+  CreateFunctionCommand,
   GetFunctionCommand,
   LambdaClient,
   ResourceNotFoundException,
+  waitUntilFunctionActiveV2,
 } from "@aws-sdk/client-lambda";
 import {
   GetCallerIdentityCommand,
@@ -67,6 +69,33 @@ export class AwsPreflightError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = "AwsPreflightError";
+  }
+}
+
+export interface LambdaCreateClient {
+  readonly createFunction: (
+    plan: LambdaDeploymentPlan,
+    zipContents: Uint8Array,
+  ) => Promise<{
+    functionArn: string | undefined;
+    version: string | undefined;
+  }>;
+  readonly waitUntilActive: (functionName: string) => Promise<void>;
+}
+
+export interface LambdaDeploymentResult {
+  readonly action: "created";
+  readonly functionName: string;
+  readonly functionArn: string;
+  readonly version: string;
+  readonly state: "Active";
+  readonly zipSha256: string;
+}
+
+export class LambdaDeploymentError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "LambdaDeploymentError";
   }
 }
 
@@ -184,6 +213,77 @@ export async function preflightLambdaDeployment(
   }
 }
 
+export async function deployNewLambdaFunction(
+  plan: LambdaDeploymentPlan,
+  options: {
+    readonly approveCreate: boolean;
+    readonly expectedZipSha256: string;
+  },
+  dependencies: {
+    readonly preflight?: (
+      plans: readonly LambdaDeploymentPlan[],
+    ) => Promise<AwsPreflightResult>;
+    readonly client?: LambdaCreateClient;
+  } = {},
+): Promise<LambdaDeploymentResult> {
+  if (!options.approveCreate) {
+    throw new LambdaDeploymentError(
+      "Creating a Lambda requires explicit --approve-create confirmation",
+    );
+  }
+  if (!/^[a-fA-F0-9]{64}$/.test(options.expectedZipSha256)) {
+    throw new LambdaDeploymentError(
+      "Expected ZIP SHA-256 must contain exactly 64 hexadecimal characters",
+    );
+  }
+
+  const zipContents = await readFile(plan.zipFile);
+  const actualZipSha256 = createHash("sha256")
+    .update(zipContents)
+    .digest("hex");
+  if (actualZipSha256 !== plan.zipSha256) {
+    throw new LambdaDeploymentError(
+      `Deployment ZIP changed after planning: expected "${plan.zipSha256}", got "${actualZipSha256}"`,
+    );
+  }
+  if (actualZipSha256 !== options.expectedZipSha256.toLowerCase()) {
+    throw new LambdaDeploymentError(
+      `Approved ZIP SHA-256 does not match "${plan.functionName}"`,
+    );
+  }
+
+  const runPreflight = dependencies.preflight ?? preflightLambdaDeployment;
+  await runPreflight([plan]);
+
+  const client = dependencies.client ?? createLambdaCreateClient(plan.region);
+  try {
+    const created = await client.createFunction(plan, zipContents);
+    await client.waitUntilActive(plan.functionName);
+    if (created.functionArn === undefined || created.version === undefined) {
+      throw new LambdaDeploymentError(
+        "CreateFunction response was missing the function ARN or version",
+      );
+    }
+
+    return {
+      action: "created",
+      functionName: plan.functionName,
+      functionArn: created.functionArn,
+      version: created.version,
+      state: "Active",
+      zipSha256: actualZipSha256,
+    };
+  } catch (error) {
+    if (error instanceof LambdaDeploymentError) {
+      throw error;
+    }
+    throw new LambdaDeploymentError(
+      `Lambda creation failed: ${getErrorMessage(error)}`,
+      { cause: error },
+    );
+  }
+}
+
 function createAwsPreflightClients(region: string): AwsPreflightClients {
   const sts = new STSClient({ region });
   const iam = new IAMClient({ region });
@@ -212,6 +312,36 @@ function createAwsPreflightClients(region: string): AwsPreflightClients {
         }
         throw error;
       }
+    },
+  };
+}
+
+function createLambdaCreateClient(region: string): LambdaCreateClient {
+  const lambda = new LambdaClient({ region });
+
+  return {
+    createFunction: async (plan, zipContents) => {
+      const response = await lambda.send(new CreateFunctionCommand({
+        FunctionName: plan.functionName,
+        Runtime: plan.runtime,
+        Role: plan.roleArn,
+        Handler: plan.handler,
+        Code: { ZipFile: zipContents },
+        Timeout: plan.timeoutSeconds,
+        MemorySize: plan.memoryMb,
+        Architectures: [plan.architecture],
+        Publish: true,
+      }));
+      return {
+        functionArn: response.FunctionArn,
+        version: response.Version,
+      };
+    },
+    waitUntilActive: async (functionName) => {
+      await waitUntilFunctionActiveV2(
+        { client: lambda, maxWaitTime: 300 },
+        { FunctionName: functionName },
+      );
     },
   };
 }

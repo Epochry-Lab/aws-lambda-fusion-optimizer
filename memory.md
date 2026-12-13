@@ -706,6 +706,43 @@ Automated tests inject fake STS, IAM, and Lambda clients. The test suite never r
 
 Preflight does not deploy the ZIP. Creating a Lambda requires a separate explicit command and user approval in a later checkpoint.
 
+## Checkpoint 19: Guarded create-only Lambda deployment
+
+Status: complete
+
+The `deploy` command can create one specifically approved Lambda function. Real AWS deployment was not attempted in this checkpoint; automated tests use injected fake clients.
+
+### One function at a time
+
+The user must supply `--function-name` matching an accepted fusion candidate. This prevents one approval from silently applying to several generated functions.
+
+### Two-part approval
+
+Deployment requires:
+
+- `--approve-create`, which explicitly permits the AWS write.
+- `--expected-zip-sha256`, copied from the reviewed deployment plan.
+
+The optimizer regenerates and reads the ZIP immediately before deployment. It checks the actual hash against both the generated plan and the user's approved hash before any write API is called.
+
+In plain language, the user approves both pressing the create button and the exact sealed package being uploaded.
+
+### Final preflight
+
+Strict read-only preflight runs again after hash verification and directly before creation. If credentials, role lookup, or function-name availability fail, `CreateFunction` is never called.
+
+### AWS write behavior
+
+The deployment path uses only Lambda `CreateFunction` with `Publish: true`, then waits for `FunctionActiveV2`. It does not use update or delete APIs. Existing names remain a hard failure through preflight.
+
+### Active result
+
+Success output includes the function ARN, published version, `Active` state, and deployed ZIP hash. The command does not report success merely because AWS accepted the initial request; it waits until Lambda reports readiness.
+
+### Current boundary
+
+The new Lambda is not yet invoked, benchmarked, connected to Step Functions, or automatically rolled back. Those operations require separate reviewed checkpoints.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -758,7 +795,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 16. **Deployment ZIP** — complete.
 17. **AWS deployment contract** — complete.
 18. **AWS preflight** — complete.
-19. **Create Lambda** — next; require explicit approval and create new functions only.
+19. **Create Lambda** — complete; implemented and fake-client tested, not run against AWS.
+20. **Post-deploy verification** — next; invoke the new function with an explicit test event and compare output.
 
 ## Glossary
 

@@ -156,6 +156,21 @@ npm run dev -- preflight-deployment examples\sequential.yaml `
 
 Preflight only calls `sts:GetCallerIdentity`, `iam:GetRole`, and `lambda:GetFunction`. It fails if a planned function name already exists and never creates, updates, or deletes AWS resources.
 
+## Create a new Lambda
+
+Deployment requires explicit approval of one exact planned function and ZIP hash:
+
+```powershell
+npm run dev -- deploy examples\sequential.yaml `
+  --source-root examples `
+  --output-dir generated `
+  --function-name sequential-validate-receipt-fused `
+  --expected-zip-sha256 <hash-from-plan-deployment> `
+  --approve-create
+```
+
+The command regenerates the ZIP, verifies its SHA-256 against both the plan and supplied approval, reruns strict read-only preflight, calls Lambda `CreateFunction`, publishes version 1, and waits until the function is `Active`. It never updates or overwrites an existing function.
+
 ## Examples
 
 | File | Structure | Expected result |

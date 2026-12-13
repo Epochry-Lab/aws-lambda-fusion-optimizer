@@ -4,8 +4,10 @@ import { Command } from "commander";
 
 import {
   createLambdaDeploymentPlans,
+  deployNewLambdaFunction,
   preflightLambdaDeployment,
   type AwsPreflightResult,
+  type LambdaDeploymentResult,
   type LambdaDeploymentPlan,
 } from "../aws/lambda-deployer";
 import { generateFusionHandlers } from "../generator/code-generator";
@@ -19,6 +21,13 @@ export interface CliDependencies {
   readonly preflightDeployment?: (
     plans: readonly LambdaDeploymentPlan[],
   ) => Promise<AwsPreflightResult>;
+  readonly deployFunction?: (
+    plan: LambdaDeploymentPlan,
+    approval: {
+      readonly approveCreate: boolean;
+      readonly expectedZipSha256: string;
+    },
+  ) => Promise<LambdaDeploymentResult>;
 }
 
 const defaultDependencies: CliDependencies = {
@@ -238,6 +247,87 @@ export function createProgram(
           workflow: workflow.name,
           deploymentPlans: plans,
           preflight,
+        }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("deploy")
+    .description("Create one new Lambda after explicit hash approval")
+    .argument("<workflow-file>", "path to the workflow YAML file")
+    .requiredOption("--source-root <directory>", "root for source modules")
+    .requiredOption("--output-dir <directory>", "artifact output directory")
+    .requiredOption(
+      "--function-name <name>",
+      "exact proposed function to create",
+    )
+    .requiredOption(
+      "--expected-zip-sha256 <hash>",
+      "exact approved ZIP SHA-256 from plan-deployment",
+    )
+    .option("--approve-create", "approve creating a new Lambda", false)
+    .option(
+      "--min-improvement <percent>",
+      "minimum estimated percentage improvement",
+      parseImprovementPercent,
+      0,
+    )
+    .action(async (
+      workflowFile: string,
+      options: {
+        sourceRoot: string;
+        outputDir: string;
+        functionName: string;
+        expectedZipSha256: string;
+        approveCreate: boolean;
+        minImprovement: number;
+      },
+    ) => {
+      try {
+        const workflow = await parseWorkflowFile(workflowFile);
+        const graph = new WorkflowGraph(workflow);
+        const groups = findFusionGroups(graph).filter(
+          (group) => group.estimatedImprovementPercent
+            >= options.minImprovement,
+        );
+        const selectedGroup = groups.find(
+          (group) => group.proposedFunctionName === options.functionName,
+        );
+        if (selectedGroup === undefined) {
+          throw new Error(
+            `Approved function is not an accepted fusion candidate: "${options.functionName}"`,
+          );
+        }
+        const artifacts = await generateFusionHandlers(
+          [selectedGroup],
+          options.sourceRoot,
+          options.outputDir,
+          { zip: true },
+        );
+        const [plan] = await createLambdaDeploymentPlans(
+          artifacts,
+          workflow.deployment,
+        );
+        if (plan === undefined) {
+          throw new Error("No deployment plan was produced");
+        }
+        const deploy = dependencies.deployFunction ?? (
+          (deploymentPlan, approval) => deployNewLambdaFunction(
+            deploymentPlan,
+            approval,
+          )
+        );
+        const result = await deploy(plan, {
+          approveCreate: options.approveCreate,
+          expectedZipSha256: options.expectedZipSha256,
+        });
+
+        dependencies.writeOutput(JSON.stringify({
+          workflow: workflow.name,
+          deployment: result,
         }, null, 2));
       } catch (error) {
         dependencies.writeError(getErrorMessage(error));

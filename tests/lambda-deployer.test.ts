@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,9 +7,12 @@ import {
   AwsPreflightError,
   createLambdaDeploymentPlans,
   DeploymentPlanError,
+  deployNewLambdaFunction,
+  LambdaDeploymentError,
   preflightLambdaDeployment,
   type AwsPreflightClients,
   type LambdaDeploymentPlan,
+  type LambdaCreateClient,
 } from "../src/aws/lambda-deployer";
 import { generateFusionHandlers } from "../src/generator/code-generator";
 import { WorkflowGraph } from "../src/graph/workflow-graph";
@@ -135,5 +139,147 @@ describe("createLambdaDeploymentPlans", () => {
   it("requires deployment settings", async () => {
     await expect(createLambdaDeploymentPlans([], undefined))
       .rejects.toThrow(DeploymentPlanError);
+  });
+
+  describe("deployNewLambdaFunction", () => {
+    async function createPlan(): Promise<LambdaDeploymentPlan> {
+      const zipFile = join(outputDirectory, "function.zip");
+      const contents = Buffer.from("approved deployment ZIP");
+      await writeFile(zipFile, contents);
+      const zipStats = await readFile(zipFile);
+      return {
+        action: "create",
+        functionName: "checkout-fused",
+        region: "us-east-1",
+        runtime: "nodejs22.x",
+        architecture: "arm64",
+        roleArn: "arn:aws:iam::123456789012:role/lambda-fusion",
+        handler: "index.handler",
+        timeoutSeconds: 30,
+        memoryMb: 128,
+        zipFile,
+        zipSizeBytes: zipStats.byteLength,
+        zipSha256: createHash("sha256").update(zipStats).digest("hex"),
+      };
+    }
+
+    it("requires explicit approval before preflight or creation", async () => {
+      const plan = await createPlan();
+      const preflight = jest.fn();
+      const createFunction = jest.fn();
+
+      await expect(deployNewLambdaFunction(
+        plan,
+        { approveCreate: false, expectedZipSha256: plan.zipSha256 },
+        {
+          preflight,
+          client: { createFunction, waitUntilActive: jest.fn() },
+        },
+      )).rejects.toThrow("explicit --approve-create");
+      expect(preflight).not.toHaveBeenCalled();
+      expect(createFunction).not.toHaveBeenCalled();
+    });
+
+    it("rejects a changed or unapproved ZIP before AWS writes", async () => {
+      const plan = await createPlan();
+      const createFunction = jest.fn();
+      const dependencies = {
+        preflight: jest.fn(),
+        client: { createFunction, waitUntilActive: jest.fn() },
+      };
+
+      await expect(deployNewLambdaFunction(
+        plan,
+        { approveCreate: true, expectedZipSha256: "b".repeat(64) },
+        dependencies,
+      )).rejects.toThrow("Approved ZIP SHA-256 does not match");
+      await writeFile(plan.zipFile, "changed ZIP");
+      await expect(deployNewLambdaFunction(
+        plan,
+        { approveCreate: true, expectedZipSha256: plan.zipSha256 },
+        dependencies,
+      )).rejects.toThrow("Deployment ZIP changed after planning");
+      expect(createFunction).not.toHaveBeenCalled();
+    });
+
+    it("rechecks preflight, creates, and waits for Active", async () => {
+      const plan = await createPlan();
+      const order: string[] = [];
+      const client: LambdaCreateClient = {
+        createFunction: async (receivedPlan, zipContents) => {
+          order.push("create");
+          expect(receivedPlan).toBe(plan);
+          expect(zipContents.byteLength).toBe(plan.zipSizeBytes);
+          return {
+            functionArn:
+              "arn:aws:lambda:us-east-1:123456789012:function:checkout-fused",
+            version: "1",
+          };
+        },
+        waitUntilActive: async (functionName) => {
+          order.push("wait");
+          expect(functionName).toBe("checkout-fused");
+        },
+      };
+
+      await expect(deployNewLambdaFunction(
+        plan,
+        { approveCreate: true, expectedZipSha256: plan.zipSha256 },
+        {
+          preflight: async () => {
+            order.push("preflight");
+            return {
+              contactsAws: true,
+              readOnly: true,
+              callerIdentity: {
+                account: "123456789012",
+                arn: "arn:aws:iam::123456789012:user/tester",
+                userId: "AIDATEST",
+              },
+              roleArn: plan.roleArn,
+              availableFunctionNames: [plan.functionName],
+            };
+          },
+          client,
+        },
+      )).resolves.toEqual({
+        action: "created",
+        functionName: "checkout-fused",
+        functionArn:
+          "arn:aws:lambda:us-east-1:123456789012:function:checkout-fused",
+        version: "1",
+        state: "Active",
+        zipSha256: plan.zipSha256,
+      });
+      expect(order).toEqual(["preflight", "create", "wait"]);
+    });
+
+    it("surfaces incomplete create responses", async () => {
+      const plan = await createPlan();
+      await expect(deployNewLambdaFunction(
+        plan,
+        { approveCreate: true, expectedZipSha256: plan.zipSha256 },
+        {
+          preflight: async () => ({
+            contactsAws: true,
+            readOnly: true,
+            callerIdentity: {
+              account: "123456789012",
+              arn: "arn:aws:iam::123456789012:user/tester",
+              userId: "AIDATEST",
+            },
+            roleArn: plan.roleArn,
+            availableFunctionNames: [plan.functionName],
+          }),
+          client: {
+            createFunction: async () => ({
+              functionArn: undefined,
+              version: undefined,
+            }),
+            waitUntilActive: async () => undefined,
+          },
+        },
+      )).rejects.toBeInstanceOf(LambdaDeploymentError);
+    });
   });
 });

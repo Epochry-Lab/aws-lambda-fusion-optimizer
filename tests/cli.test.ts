@@ -207,4 +207,57 @@ describe("optimize command", () => {
       await rm(outputDirectory, { recursive: true, force: true });
     }
   });
+
+  it("runs deploy through an injected create function only", async () => {
+    const output: string[] = [];
+    const outputDirectory = await mkdtemp(join(tmpdir(), "fusion-deploy-"));
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+    const sourceRoot = join(__dirname, "..", "examples");
+    const expectedHash = "a".repeat(64);
+
+    try {
+      await runCli([
+        "node",
+        "lambda-fusion",
+        "deploy",
+        workflowFile,
+        "--source-root",
+        sourceRoot,
+        "--output-dir",
+        outputDirectory,
+        "--function-name",
+        "sequential-validate-receipt-fused",
+        "--expected-zip-sha256",
+        expectedHash,
+        "--approve-create",
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+        deployFunction: async (plan, approval) => {
+          expect(plan.functionName)
+            .toBe("sequential-validate-receipt-fused");
+          expect(approval).toEqual({
+            approveCreate: true,
+            expectedZipSha256: expectedHash,
+          });
+          return {
+            action: "created",
+            functionName: plan.functionName,
+            functionArn:
+              "arn:aws:lambda:us-east-1:123456789012:function:sequential-validate-receipt-fused",
+            version: "1",
+            state: "Active",
+            zipSha256: expectedHash,
+          };
+        },
+      });
+
+      expect(JSON.parse(output[0] ?? "").deployment).toMatchObject({
+        action: "created",
+        state: "Active",
+      });
+    } finally {
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
+  });
 });
