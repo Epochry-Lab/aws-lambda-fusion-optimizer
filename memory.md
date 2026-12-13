@@ -846,6 +846,43 @@ The live result confirmed:
 
 Request IDs and account-specific identifiers are intentionally not recorded. This single smoke test proves the generated ZIP can run in AWS Lambda; it is not yet a statistically meaningful benchmark or an output comparison against the original unfused AWS workflow.
 
+## Checkpoint 21: Exact original-versus-fused output comparison
+
+Status: complete
+
+`compare-output` runs the original local handlers in workflow order and invokes one exact deployed Lambda version with the same JSON event.
+
+### Original execution
+
+The comparator loads every configured source handler inside the allowed source root and applies the existing output-to-event handoff. It uses a stable local comparison context and JSON-normalizes the final result.
+
+### Exact comparison
+
+The original and deployed outputs must be deeply equal after JSON normalization. No fields are ignored in this first version. If they differ, the command fails and reports the first JSON path with different values.
+
+In plain language, both the original assembly line and combined worker receive the same job; their final packages must contain exactly the same information.
+
+### AWS safety
+
+The deployed side reuses guarded, approved, version-pinned invocation. The comparison cannot silently call `$LATEST`, and it requires `--approve-invoke`.
+
+### Current boundary
+
+Exact equality works for deterministic JSON outputs. Workflows that intentionally include timestamps, random IDs, or environment-specific values will need an explicitly reviewed normalization policy in a future checkpoint.
+
+## First successful live output-equivalence check
+
+Status: complete
+
+After explicit approval, the same example event was processed by:
+
+1. The original local validate, charge, and receipt handlers.
+2. Published version 1 of the deployed fused Lambda.
+
+The JSON-normalized outputs were exactly equal. Both contained the same order identifier, execution trace, charge result, and receipt result.
+
+This verifies functional equivalence for the tested event. It does not prove equivalence for every possible input, error path, external service response, or nondeterministic behavior. Broader confidence requires a representative test-event suite.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -900,7 +937,8 @@ Implementation is divided into small checkpoints. After each checkpoint:
 18. **AWS preflight** — complete.
 19. **Create Lambda** — complete; implemented and fake-client tested, not run against AWS.
 20. **Post-deploy invocation** — complete; implemented and fake-client tested.
-21. **Output comparison** — next; compare original-chain and fused-function results for the same event.
+21. **Output comparison** — complete.
+22. **Performance benchmark** — next; collect repeated cold/warm measurements and compare them with estimates.
 
 ## Glossary
 

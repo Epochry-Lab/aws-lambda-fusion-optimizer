@@ -185,6 +185,21 @@ npm run dev -- invoke-test examples\sequential.yaml `
 
 The command verifies the published version with `GetFunction`, then uses synchronous `Invoke` with tail logs. It decodes the JSON response and CloudWatch log tail, and fails explicitly when Lambda reports `FunctionError`.
 
+## Compare original and fused output
+
+Run the original local handlers and exact deployed version with the same event:
+
+```powershell
+npm run dev -- compare-output generated\sequential.aws.yaml `
+  --source-root examples `
+  --function-name sequential-validate-receipt-fused `
+  --payload examples\test-event.json `
+  --expected-version 1 `
+  --approve-invoke
+```
+
+The comparison uses exact deep equality after JSON normalization. A mismatch fails and reports the first differing JSON path, such as `$.charged`.
+
 ## Examples
 
 | File | Structure | Expected result |

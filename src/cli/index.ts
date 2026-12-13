@@ -3,6 +3,7 @@
 import { Command } from "commander";
 import { readFile } from "node:fs/promises";
 
+import { compareFusionGroupOutput } from "../benchmark/benchmark-runner";
 import {
   createLambdaDeploymentPlans,
   deployNewLambdaFunction,
@@ -385,6 +386,70 @@ export function createProgram(
         dependencies.writeOutput(JSON.stringify({
           workflow: workflow.name,
           invocation: result,
+        }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("compare-output")
+    .description("Compare original local handlers with one deployed version")
+    .argument("<workflow-file>", "workflow containing source and deployment data")
+    .requiredOption("--source-root <directory>", "root for original sources")
+    .requiredOption("--function-name <name>", "deployed fused function name")
+    .requiredOption("--payload <file>", "path to a JSON test-event file")
+    .requiredOption(
+      "--expected-version <version>",
+      "exact published Lambda version",
+    )
+    .option("--approve-invoke", "approve executing the Lambda", false)
+    .action(async (
+      workflowFile: string,
+      options: {
+        sourceRoot: string;
+        functionName: string;
+        payload: string;
+        expectedVersion: string;
+        approveInvoke: boolean;
+      },
+    ) => {
+      try {
+        const workflow = await parseWorkflowFile(workflowFile);
+        if (workflow.deployment === undefined) {
+          throw new Error("Workflow deployment settings are required");
+        }
+        const group = findFusionGroups(new WorkflowGraph(workflow)).find(
+          (candidate) => candidate.proposedFunctionName === options.functionName,
+        );
+        if (group === undefined) {
+          throw new Error(
+            `Function is not an accepted fusion candidate: "${options.functionName}"`,
+          );
+        }
+        const event = JSON.parse(
+          await readFile(options.payload, "utf8"),
+        ) as unknown;
+        const invoke = dependencies.invokeFunction ?? invokeDeployedLambda;
+        const comparison = await compareFusionGroupOutput(
+          group,
+          options.sourceRoot,
+          event,
+          async (invocationEvent) => (
+            await invoke({
+              functionName: options.functionName,
+              region: workflow.deployment!.region,
+              expectedVersion: options.expectedVersion,
+              approveInvoke: options.approveInvoke,
+              event: invocationEvent,
+            })
+          ).payload,
+        );
+
+        dependencies.writeOutput(JSON.stringify({
+          workflow: workflow.name,
+          comparison,
         }, null, 2));
       } catch (error) {
         dependencies.writeError(getErrorMessage(error));

@@ -307,4 +307,58 @@ describe("optimize command", () => {
       logs: "START\nREPORT\n",
     });
   });
+
+  it("compares original and injected fused output exactly", async () => {
+    const output: string[] = [];
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+    const payloadFile = join(__dirname, "..", "examples", "test-event.json");
+
+    await runCli([
+      "node",
+      "lambda-fusion",
+      "compare-output",
+      workflowFile,
+      "--source-root",
+      join(__dirname, "..", "examples"),
+      "--function-name",
+      "sequential-validate-receipt-fused",
+      "--payload",
+      payloadFile,
+      "--expected-version",
+      "1",
+      "--approve-invoke",
+    ], {
+      writeOutput: (message) => output.push(message),
+      writeError: () => undefined,
+      invokeFunction: async (options) => ({
+        functionName: options.functionName,
+        version: "1",
+        statusCode: 200,
+        payload: {
+          orderId: "example-order-1",
+          trace: ["validate", "charge", "receipt"],
+          charged: true,
+          receiptSent: true,
+        },
+        logs: "",
+      }),
+    });
+
+    expect(JSON.parse(output[0] ?? "").comparison).toEqual({
+      equivalent: true,
+      functionName: "sequential-validate-receipt-fused",
+      originalOutput: {
+        orderId: "example-order-1",
+        trace: ["validate", "charge", "receipt"],
+        charged: true,
+        receiptSent: true,
+      },
+      fusedOutput: {
+        orderId: "example-order-1",
+        trace: ["validate", "charge", "receipt"],
+        charged: true,
+        receiptSent: true,
+      },
+    });
+  });
 });
