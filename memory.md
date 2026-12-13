@@ -771,6 +771,44 @@ Lambda `Invoke` runs with `RequestResponse` and `LogType: Tail`. The optimizer d
 
 Invocation verifies one output but does not yet compare that output with execution of the original unfused handlers. Real invocation also requires valid AWS credentials and an already deployed function/version.
 
+## Sandbox AWS setup and first successful preflight
+
+Status: complete
+
+The project was connected to a sandbox AWS account for read-only validation. Sensitive values are intentionally not recorded in this repository.
+
+### Setup steps completed
+
+1. Created a Lambda execution role that trusts `lambda.amazonaws.com`.
+2. Attached the basic Lambda logging permission to the execution role.
+3. Created a separate deployer IAM user instead of using root credentials.
+4. Attached a least-privilege policy for identity checks, role lookup, Lambda lookup, create-only deployment, role passing, and invocation.
+5. Created a CLI access key for the deployer user.
+6. Installed AWS CLI v2 on Windows.
+7. Configured a named local AWS profile.
+8. Verified the profile with `aws sts get-caller-identity`.
+9. Removed the downloaded access-key CSV from the Git repository folder after profile configuration.
+10. Created a local ignored workflow containing the sandbox execution-role ARN.
+
+### Credential handling decision
+
+Access keys, secret keys, user IDs, account IDs, and account-specific ARNs must not be committed to the public repository or copied into this document. The AWS CLI stores credentials in the user's local profile files outside the repository.
+
+### Successful live preflight
+
+The real `preflight-deployment` command succeeded using the sandbox profile. It confirmed:
+
+- The configured caller identity was valid.
+- The Lambda execution role existed and matched the workflow.
+- The proposed fused function name was available.
+- The operation remained read-only.
+
+No Lambda function or other AWS resource was created or modified during preflight.
+
+### Next live action
+
+The next AWS write is the guarded create-only deployment. It requires explicit approval of the exact planned function name and deterministic ZIP SHA-256 before `CreateFunction` can run.
+
 ## Technical decisions
 
 ### Use YAML for workflow input

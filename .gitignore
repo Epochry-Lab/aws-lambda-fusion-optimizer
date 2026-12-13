@@ -1,6 +1,8 @@
 node_modules/
 dist/
 generated/*/
+generated/*.zip
+generated/*.aws.yaml
 coverage/
 *.log
 .env
