@@ -124,6 +124,45 @@ describe("parseWorkflowYaml", () => {
     `)).toThrow("Source export must be a valid JavaScript identifier");
   });
 
+  it("applies safe Lambda deployment defaults", () => {
+    const workflow = parseWorkflowYaml(`
+      name: deployable
+      defaults: { coldStartMs: 100, invocationMs: 15 }
+      deployment:
+        region: us-east-1
+        roleArn: arn:aws:iam::123456789012:role/lambda-fusion
+      steps:
+        - id: first
+          function: first-function
+          executionMs: 10
+    `);
+
+    expect(workflow.deployment).toEqual({
+      region: "us-east-1",
+      roleArn: "arn:aws:iam::123456789012:role/lambda-fusion",
+      runtime: "nodejs22.x",
+      architecture: "arm64",
+      timeoutSeconds: 30,
+      memoryMb: 128,
+    });
+  });
+
+  it("rejects deployment settings outside Lambda limits", () => {
+    expect(() => parseWorkflowYaml(`
+      name: invalid-deployment
+      defaults: { coldStartMs: 100, invocationMs: 15 }
+      deployment:
+        region: not-a-region
+        roleArn: not-an-arn
+        timeoutSeconds: 901
+        memoryMb: 64
+      steps:
+        - id: first
+          function: first-function
+          executionMs: 10
+    `)).toThrow("deployment.region");
+  });
+
   it("distinguishes invalid YAML syntax", () => {
     expect(() => parseWorkflowYaml("name: [checkout"))
       .toThrow(WorkflowValidationError);

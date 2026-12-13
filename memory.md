@@ -641,6 +641,39 @@ The test opens the ZIP, checks its exact paths, extracts it to a clean directory
 
 The ZIP is suitable as a Lambda code payload for ordinary JavaScript dependencies. It is not deployed yet. Native addons may require Linux-compatible builds, and external AWS SDK usage depends on the selected Lambda runtime.
 
+## Checkpoint 17: AWS deployment contract and plan
+
+Status: complete
+
+The workflow can now describe its intended Lambda deployment settings, and the CLI can create a deployment plan without contacting AWS.
+
+### Deployment settings
+
+- `region`: AWS region where the new Lambda would be created.
+- `roleArn`: IAM execution role the Lambda would assume.
+- `runtime`: `nodejs22.x` by default, with `nodejs20.x` also supported.
+- `architecture`: `arm64` by default, with `x86_64` also supported.
+- `timeoutSeconds`: 30 by default, validated from 1 through 900.
+- `memoryMb`: 128 by default, validated from 128 through 10,240.
+
+In plain language, these settings describe what kind of AWS room the generated function needs, how powerful it is, how long it may run, and which permission badge it wears.
+
+### Create-only intent
+
+Every current plan has `action: create`. The planner does not propose overwriting an existing Lambda. Update behavior will require a separate explicit decision in a future checkpoint.
+
+### Artifact integrity
+
+The plan records the deployment ZIP's byte size and SHA-256 hash. The hash acts like a fingerprint: if any byte changes, the fingerprint changes. This allows a reviewer or deployment process to confirm that the approved ZIP is the one being deployed.
+
+### No AWS contact
+
+`plan-deployment` generates artifacts and prints `contactsAws: false`. It does not need AWS credentials, call AWS APIs, create functions, or inspect an account.
+
+### Current boundary
+
+The role ARN and region are validated structurally but not checked against an AWS account. The next AWS-facing checkpoint can use read-only API calls before any create operation.
+
 ## Technical decisions
 
 ### Use YAML for workflow input
@@ -691,7 +724,9 @@ Implementation is divided into small checkpoints. After each checkpoint:
 14. **Portable source-file packaging** — complete.
 15. **Dependency bundling** — complete.
 16. **Deployment ZIP** — complete.
-17. **AWS deployment contract** — next; define runtime, architecture, role, region, and safe create/update behavior.
+17. **AWS deployment contract** — complete.
+18. **AWS preflight** — next; use read-only APIs to verify identity, role, region, name availability, and ZIP limits.
+19. **Create Lambda** — pending; require explicit approval and create new functions only.
 
 ## Glossary
 

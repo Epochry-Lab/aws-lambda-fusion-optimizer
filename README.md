@@ -12,6 +12,13 @@ defaults:
   coldStartMs: 100
   invocationMs: 15
 handoff: output-to-event
+deployment:
+  region: us-east-1
+  roleArn: arn:aws:iam::123456789012:role/lambda-fusion-example
+  runtime: nodejs22.x
+  architecture: arm64
+  timeoutSeconds: 30
+  memoryMb: 128
 steps:
   - id: validate
     function: validate-order
@@ -37,6 +44,8 @@ steps:
 `source.module` identifies a local JavaScript module relative to a future source root, and `source.export` identifies its handler export. Source metadata is optional for analysis but will be required for code generation. The parser validates the metadata shape; it does not check file existence yet.
 
 With `handoff: output-to-event`, the original Lambda event goes to the first handler, and each handler's returned value becomes the next handler's event. The same Lambda context will be passed to every handler.
+
+`deployment` is optional for analysis and generation, but required by deployment planning. Runtime defaults to `nodejs22.x`, architecture to `arm64`, timeout to 30 seconds, and memory to 128 MB. Region and execution-role ARN must be explicit.
 
 ## Analyze a workflow
 
@@ -122,6 +131,18 @@ generated\sequential-validate-receipt-fused\
 The mediator uses relative imports, so the artifact no longer depends on the original source root. Each copied entry handler is bundled with its local imports and npm dependencies by esbuild. `@aws-sdk/*` imports remain external because AWS Lambda Node.js runtimes provide AWS SDK v3.
 
 With `--zip`, the archive contains `index.js`, `fusion-manifest.json`, and `source/` directly at its root. Entries are sorted and use a fixed timestamp, so unchanged inputs produce the same ZIP bytes. The unpacked directory is kept for inspection.
+
+## Plan AWS deployment
+
+Generate ZIPs and print the exact create-only AWS intent:
+
+```powershell
+npm run dev -- plan-deployment examples\sequential.yaml `
+  --source-root examples `
+  --output-dir generated
+```
+
+The command reports runtime, architecture, region, role, handler, timeout, memory, ZIP path, byte size, and SHA-256. It prints `"contactsAws": false` and does not call AWS or modify existing functions.
 
 ## Examples
 

@@ -12,6 +12,22 @@ const sourceHandlerSchema = z.object({
     ),
 });
 
+export const deploymentSchema = z.object({
+  region: z.string()
+    .trim()
+    .regex(/^[a-z]{2}(?:-gov)?-[a-z]+-\d+$/, "Invalid AWS region"),
+  roleArn: z.string()
+    .trim()
+    .regex(
+      /^arn:(?:aws|aws-us-gov|aws-cn):iam::\d{12}:role\/.+$/,
+      "Invalid Lambda execution role ARN",
+    ),
+  runtime: z.enum(["nodejs20.x", "nodejs22.x"]).default("nodejs22.x"),
+  architecture: z.enum(["arm64", "x86_64"]).default("arm64"),
+  timeoutSeconds: z.number().int().min(1).max(900).default(30),
+  memoryMb: z.number().int().min(128).max(10240).default(128),
+});
+
 export const workflowStepSchema = z.object({
   id: z.string().trim().min(1, "Step id cannot be empty"),
   function: z.string().trim().min(1, "Function name cannot be empty"),
@@ -28,11 +44,13 @@ export const workflowSchema = z.object({
     invocationMs: z.number().finite().nonnegative(),
   }),
   handoff: z.literal("output-to-event").default("output-to-event"),
+  deployment: deploymentSchema.optional(),
   steps: z.array(workflowStepSchema).min(1, "Workflow must contain at least one step"),
 });
 
 export type WorkflowStep = z.infer<typeof workflowStepSchema>;
 export type Workflow = z.infer<typeof workflowSchema>;
+export type DeploymentSettings = z.infer<typeof deploymentSchema>;
 
 export class WorkflowValidationError extends Error {
   constructor(message: string, options?: ErrorOptions) {

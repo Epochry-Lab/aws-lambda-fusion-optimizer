@@ -2,6 +2,7 @@
 
 import { Command } from "commander";
 
+import { createLambdaDeploymentPlans } from "../aws/lambda-deployer";
 import { generateFusionHandlers } from "../generator/code-generator";
 import { WorkflowGraph } from "../graph/workflow-graph";
 import { findFusionGroups } from "../optimizer/fusion-engine";
@@ -116,6 +117,61 @@ export function createProgram(
         dependencies.writeOutput(JSON.stringify({
           workflow: workflow.name,
           generatedHandlers: artifacts,
+        }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("plan-deployment")
+    .description("Generate ZIPs and print a create-only AWS deployment plan")
+    .argument("<workflow-file>", "path to the workflow YAML file")
+    .requiredOption(
+      "--source-root <directory>",
+      "root directory for source.module paths",
+    )
+    .requiredOption(
+      "--output-dir <directory>",
+      "directory for generated handlers and ZIPs",
+    )
+    .option(
+      "--min-improvement <percent>",
+      "minimum estimated percentage improvement",
+      parseImprovementPercent,
+      0,
+    )
+    .action(async (
+      workflowFile: string,
+      options: {
+        sourceRoot: string;
+        outputDir: string;
+        minImprovement: number;
+      },
+    ) => {
+      try {
+        const workflow = await parseWorkflowFile(workflowFile);
+        const graph = new WorkflowGraph(workflow);
+        const groups = findFusionGroups(graph).filter(
+          (group) => group.estimatedImprovementPercent
+            >= options.minImprovement,
+        );
+        const artifacts = await generateFusionHandlers(
+          groups,
+          options.sourceRoot,
+          options.outputDir,
+          { zip: true },
+        );
+        const plans = await createLambdaDeploymentPlans(
+          artifacts,
+          workflow.deployment,
+        );
+
+        dependencies.writeOutput(JSON.stringify({
+          workflow: workflow.name,
+          contactsAws: false,
+          deploymentPlans: plans,
         }, null, 2));
       } catch (error) {
         dependencies.writeError(getErrorMessage(error));

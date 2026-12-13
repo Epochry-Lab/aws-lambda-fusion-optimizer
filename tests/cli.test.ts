@@ -129,4 +129,38 @@ describe("optimize command", () => {
       await rm(outputDirectory, { recursive: true, force: true });
     }
   });
+
+  it("prints a deployment plan without contacting AWS", async () => {
+    const output: string[] = [];
+    const outputDirectory = await mkdtemp(join(tmpdir(), "fusion-plan-"));
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+    const sourceRoot = join(__dirname, "..", "examples");
+
+    try {
+      await runCli([
+        "node",
+        "lambda-fusion",
+        "plan-deployment",
+        workflowFile,
+        "--source-root",
+        sourceRoot,
+        "--output-dir",
+        outputDirectory,
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+      });
+
+      const result = JSON.parse(output[0] ?? "") as {
+        contactsAws: boolean;
+        deploymentPlans: Array<{ action: string; zipSha256: string }>;
+      };
+      expect(result.contactsAws).toBe(false);
+      expect(result.deploymentPlans[0]?.action).toBe("create");
+      expect(result.deploymentPlans[0]?.zipSha256)
+        .toMatch(/^[a-f0-9]{64}$/);
+    } finally {
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
+  });
 });

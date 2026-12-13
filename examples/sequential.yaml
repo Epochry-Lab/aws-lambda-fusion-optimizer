@@ -3,6 +3,13 @@ defaults:
   coldStartMs: 100
   invocationMs: 15
 handoff: output-to-event
+deployment:
+  region: us-east-1
+  roleArn: arn:aws:iam::123456789012:role/lambda-fusion-example
+  runtime: nodejs22.x
+  architecture: arm64
+  timeoutSeconds: 30
+  memoryMb: 128
 steps:
   - id: validate
     function: validate-order
