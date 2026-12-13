@@ -25,6 +25,10 @@ export interface GenerationOptions {
   readonly zip?: boolean;
 }
 
+export interface OriginalGenerationOptions extends GenerationOptions {
+  readonly nameSuffix?: string;
+}
+
 export class CodeGenerationError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -138,7 +142,7 @@ export async function generateOriginalHandlers(
   workflow: Workflow,
   sourceRoot: string,
   outputDirectory: string,
-  options: GenerationOptions = {},
+  options: OriginalGenerationOptions = {},
 ): Promise<GeneratedHandler[]> {
   const resolvedSourceRoot = resolve(sourceRoot);
   const prepared = await Promise.all(workflow.steps.map(async (step) => {
@@ -159,7 +163,11 @@ export async function generateOriginalHandlers(
       bundle,
     );
     return {
-      functionName: createOriginalFunctionName(workflow.name, step.id),
+      functionName: createOriginalFunctionName(
+        workflow.name,
+        step.id,
+        options.nameSuffix,
+      ),
       stepId: step.id,
       exportName: step.source.export,
       bundle,
@@ -182,7 +190,9 @@ export async function generateOriginalHandlers(
       [
         '"use strict";',
         "",
-        `exports.handler = require("./source/index.js")[${JSON.stringify(handler.exportName)}];`,
+        `const sourceHandler = require("./source/index.js")[${JSON.stringify(handler.exportName)}];`,
+        "",
+        "exports.handler = async (event, context) => sourceHandler(event, context);",
         "",
       ].join("\n"),
       "utf8",
@@ -214,8 +224,12 @@ export async function generateOriginalHandlers(
   return artifacts;
 }
 
-function createOriginalFunctionName(workflowName: string, stepId: string): string {
-  return `${workflowName}-${stepId}-original`
+export function createOriginalFunctionName(
+  workflowName: string,
+  stepId: string,
+  suffix?: string,
+): string {
+  return `${workflowName}-${stepId}-original${suffix === undefined || suffix === "" ? "" : `-${suffix}`}`
     .replace(/[^A-Za-z0-9-_]/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "")

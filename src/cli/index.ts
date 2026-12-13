@@ -5,6 +5,7 @@ import { readFile, writeFile } from "node:fs/promises";
 
 import {
   benchmarkObservedInvocations,
+  benchmarkControlledComparison,
   compareFusionGroupOutput,
 } from "../benchmark/benchmark-runner";
 import {
@@ -20,6 +21,7 @@ import {
 import {
   generateFusionHandlers,
   generateOriginalHandlers,
+  createOriginalFunctionName,
 } from "../generator/code-generator";
 import { WorkflowGraph } from "../graph/workflow-graph";
 import { findFusionGroups } from "../optimizer/fusion-engine";
@@ -220,9 +222,15 @@ export function createProgram(
     .requiredOption("--source-root <directory>", "root for source modules")
     .requiredOption("--output-dir <directory>", "artifact output directory")
     .requiredOption("--report <file>", "ignored JSON plan report path")
+    .option("--name-suffix <suffix>", "suffix for comparison Lambda names")
     .action(async (
       workflowFile: string,
-      options: { sourceRoot: string; outputDir: string; report: string },
+      options: {
+        sourceRoot: string;
+        outputDir: string;
+        report: string;
+        nameSuffix?: string;
+      },
     ) => {
       try {
         const workflow = await parseWorkflowFile(workflowFile);
@@ -230,7 +238,9 @@ export function createProgram(
           workflow,
           options.sourceRoot,
           options.outputDir,
-          { zip: true },
+          options.nameSuffix === undefined
+            ? { zip: true }
+            : { zip: true, nameSuffix: options.nameSuffix },
         );
         const plans = await createLambdaDeploymentPlans(
           artifacts,
@@ -571,6 +581,92 @@ export function createProgram(
       }
     });
 
+  program
+    .command("benchmark-comparison")
+    .description("Compare original sequential Lambdas with fused Lambda")
+    .argument("<workflow-file>", "workflow containing deployment data")
+    .requiredOption("--fused-function <name>", "deployed fused function name")
+    .requiredOption("--payload <file>", "path to a JSON test-event file")
+    .requiredOption(
+      "--expected-version <version>",
+      "published version used by all comparison functions",
+    )
+    .requiredOption("--report <file>", "ignored detailed benchmark JSON path")
+    .option("--original-name-suffix <suffix>", "suffix used by original Lambdas")
+    .option(
+      "--samples <count>",
+      "number of samples per variant",
+      parseComparisonSampleCount,
+      5,
+    )
+    .option("--approve-invoke", "approve benchmark invocations", false)
+    .action(async (
+      workflowFile: string,
+      options: {
+        fusedFunction: string;
+        payload: string;
+        expectedVersion: string;
+        report: string;
+        originalNameSuffix?: string;
+        samples: number;
+        approveInvoke: boolean;
+      },
+    ) => {
+      try {
+        const workflow = await parseWorkflowFile(workflowFile);
+        if (workflow.deployment === undefined) {
+          throw new Error("Workflow deployment settings are required");
+        }
+        const event = JSON.parse(
+          await readFile(options.payload, "utf8"),
+        ) as unknown;
+        const invoke = dependencies.invokeFunction ?? invokeDeployedLambda;
+        const originalFunctionNames = workflow.steps.map((step) =>
+          createOriginalFunctionName(
+            workflow.name,
+            step.id,
+            options.originalNameSuffix,
+          ),
+        );
+        const invokeObserved = async (
+          functionName: string,
+          invocationEvent: unknown,
+        ) => {
+          const result = await invoke({
+            functionName,
+            region: workflow.deployment!.region,
+            expectedVersion: options.expectedVersion,
+            approveInvoke: options.approveInvoke,
+            event: invocationEvent,
+          });
+          return { payload: result.payload, logs: result.logs };
+        };
+        const benchmark = await benchmarkControlledComparison(
+          options.samples,
+          event,
+          originalFunctionNames,
+          invokeObserved,
+          (invocationEvent) => invokeObserved(
+            options.fusedFunction,
+            invocationEvent,
+          ),
+        );
+        const report = {
+          workflow: workflow.name,
+          generatedAt: new Date().toISOString(),
+          originalFunctionNames,
+          fusedFunctionName: options.fusedFunction,
+          version: options.expectedVersion,
+          benchmark,
+        };
+        await writeFile(options.report, JSON.stringify(report, null, 2), "utf8");
+        dependencies.writeOutput(JSON.stringify(report, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
   program.exitOverride();
   return program;
 }
@@ -600,6 +696,15 @@ function parseSampleCount(value: string): number {
   const count = Number(value);
   if (!Number.isInteger(count) || count < 1 || count > 100) {
     throw new Error("Sample count must be an integer from 1 through 100");
+  }
+
+  return count;
+}
+
+function parseComparisonSampleCount(value: string): number {
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 1 || count > 20) {
+    throw new Error("Comparison sample count must be from 1 through 20");
   }
   return count;
 }

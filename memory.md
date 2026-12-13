@@ -931,6 +931,12 @@ The real sandbox planning command generated three create-only original-function 
 
 No original Lambda was created during this planning step. Creating the three comparison resources requires separate human approval of their exact names and ZIP hashes.
 
+### Original-wrapper compatibility finding
+
+The first controlled comparison attempt exposed a real packaging issue: a source handler that returned synchronously produced `null` when exported directly as an AWS Lambda handler, even though it worked locally and through the fused async mediator.
+
+The original-function packager now wraps every source export in an async `index.handler`. This normalizes synchronous and Promise-returning source handlers for Lambda. Existing comparison resources were not updated or deleted; fresh create-only names with an explicit suffix were planned and preflighted for the corrected packages.
+
 ## First successful live output-equivalence check
 
 Status: complete

@@ -452,4 +452,76 @@ describe("optimize command", () => {
       classification: "observed-not-controlled-cold-warm",
     });
   });
+
+  it("saves a controlled comparison benchmark report", async () => {
+    const output: string[] = [];
+    const outputDirectory = await mkdtemp(join(tmpdir(), "comparison-report-"));
+    const reportFile = join(outputDirectory, "comparison.benchmark.json");
+    const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");
+    const payloadFile = join(__dirname, "..", "examples", "test-event.json");
+    const states = new Map<string, unknown>();
+    const report =
+      "REPORT RequestId: test\tDuration: 10.00 ms\tBilled Duration: 11 ms\tMemory Size: 128 MB\tMax Memory Used: 70 MB\t\n";
+
+    try {
+      await runCli([
+        "node",
+        "lambda-fusion",
+        "benchmark-comparison",
+        workflowFile,
+        "--fused-function",
+        "sequential-validate-receipt-fused",
+        "--payload",
+        payloadFile,
+        "--expected-version",
+        "1",
+        "--samples",
+        "2",
+        "--report",
+        reportFile,
+        "--approve-invoke",
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+        invokeFunction: async (options) => {
+          let payload: unknown;
+          if (options.functionName.includes("validate-original")) {
+            payload = { ...options.event as object, trace: ["validate"] };
+          } else if (options.functionName.includes("charge-original")) {
+            payload = {
+              ...options.event as object,
+              trace: ["validate", "charge"],
+              charged: true,
+            };
+          } else {
+            payload = {
+              orderId: "example-order-1",
+              trace: ["validate", "charge", "receipt"],
+              charged: true,
+              receiptSent: true,
+            };
+          }
+          states.set(options.functionName, payload);
+          return {
+            functionName: options.functionName,
+            version: "1",
+            statusCode: 200,
+            payload,
+            logs: report,
+          };
+        },
+      });
+
+      const persisted = JSON.parse(await readFile(reportFile, "utf8")) as {
+        benchmark: { sampleCount: number; outputsEquivalent: boolean };
+      };
+      expect(persisted.benchmark).toMatchObject({
+        sampleCount: 2,
+        outputsEquivalent: true,
+      });
+      expect(JSON.parse(output[0] ?? "").benchmark.sampleCount).toBe(2);
+    } finally {
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
+  });
 });

@@ -43,6 +43,29 @@ export interface MetricSummary {
     readonly average: number;
   }
 
+  export interface InvocationObservation {
+    readonly payload: unknown;
+    readonly logs: string;
+  }
+
+  export interface ControlledComparisonResult {
+    readonly sampleCount: number;
+    readonly original: VariantBenchmarkSummary;
+    readonly fused: VariantBenchmarkSummary;
+    readonly medianWallClockSavingsMs: number;
+    readonly medianWallClockImprovementPercent: number;
+    readonly outputsEquivalent: true;
+    readonly classification: "client-sequential-observed-comparison";
+  }
+
+  export interface VariantBenchmarkSummary {
+    readonly wallClockMs: MetricSummary;
+    readonly lambdaDurationMs: MetricSummary;
+    readonly billedDurationMs: MetricSummary;
+    readonly samplesWithInitDuration: number;
+    readonly initDurationMs: MetricSummary | null;
+  }
+
 export class BenchmarkError extends Error {
     constructor(message: string) {
       super(message);
@@ -114,6 +137,82 @@ export function parseLambdaReport(logs: string): LambdaReportSample {
       maxMemoryUsedMb,
       ...(initDurationMs === undefined ? {} : { initDurationMs }),
     };
+}
+
+export async function benchmarkControlledComparison(
+  sampleCount: number,
+  event: unknown,
+  originalFunctionNames: readonly string[],
+  invokeOriginal: (
+    functionName: string,
+    event: unknown,
+  ) => Promise<InvocationObservation>,
+  invokeFused: (event: unknown) => Promise<InvocationObservation>,
+): Promise<ControlledComparisonResult> {
+  if (!Number.isInteger(sampleCount) || sampleCount < 1 || sampleCount > 20) {
+    throw new BenchmarkError("Comparison sample count must be from 1 through 20");
+  }
+  if (originalFunctionNames.length === 0) {
+    throw new BenchmarkError("Original comparison requires at least one function");
+  }
+
+  const originalSamples: AggregatedSample[] = [];
+  const fusedSamples: AggregatedSample[] = [];
+  for (let sample = 0; sample < sampleCount; sample += 1) {
+    let originalEvent = event;
+    const originalReports: LambdaReportSample[] = [];
+    const originalStart = performance.now();
+    for (const functionName of originalFunctionNames) {
+      const result = await invokeOriginal(functionName, originalEvent);
+      originalEvent = result.payload;
+      originalReports.push(parseLambdaReport(result.logs));
+    }
+    const originalWallClockMs = performance.now() - originalStart;
+
+    const fusedStart = performance.now();
+    const fusedResult = await invokeFused(event);
+    const fusedWallClockMs = performance.now() - fusedStart;
+    const fusedReport = parseLambdaReport(fusedResult.logs);
+
+    const normalizedOriginal = normalizeJson(originalEvent);
+    const normalizedFused = normalizeJson(fusedResult.payload);
+    if (!isDeepStrictEqual(normalizedOriginal, normalizedFused)) {
+      const difference = findFirstDifference(
+        normalizedOriginal,
+        normalizedFused,
+      );
+      throw new BenchmarkError(
+        `Benchmark output mismatch at ${difference.path}`,
+      );
+    }
+
+    originalSamples.push(aggregateReports(
+      originalReports,
+      originalWallClockMs,
+    ));
+    fusedSamples.push(aggregateReports([fusedReport], fusedWallClockMs));
+  }
+
+  const original = summarizeVariant(originalSamples);
+  const fused = summarizeVariant(fusedSamples);
+  const medianWallClockSavingsMs = round(
+    original.wallClockMs.median - fused.wallClockMs.median,
+  );
+  const medianWallClockImprovementPercent = original.wallClockMs.median === 0
+    ? 0
+    : round(
+      (medianWallClockSavingsMs / original.wallClockMs.median) * 100,
+    );
+
+  return {
+    sampleCount,
+    original,
+    fused,
+    medianWallClockSavingsMs,
+    medianWallClockImprovementPercent,
+    outputsEquivalent: true,
+    classification: "client-sequential-observed-comparison",
+  };
 }
 
 export async function compareFusionGroupOutput(
@@ -267,6 +366,54 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function formatValue(value: unknown): string {
   return JSON.stringify(value) ?? String(value);
+}
+
+interface AggregatedSample {
+  readonly wallClockMs: number;
+  readonly lambdaDurationMs: number;
+  readonly billedDurationMs: number;
+  readonly initDurationsMs: readonly number[];
+}
+
+function aggregateReports(
+  reports: readonly LambdaReportSample[],
+  wallClockMs: number,
+): AggregatedSample {
+  return {
+    wallClockMs,
+    lambdaDurationMs: reports.reduce(
+      (total, report) => total + report.durationMs,
+      0,
+    ),
+    billedDurationMs: reports.reduce(
+      (total, report) => total + report.billedDurationMs,
+      0,
+    ),
+    initDurationsMs: reports.flatMap((report) =>
+      report.initDurationMs === undefined ? [] : [report.initDurationMs],
+    ),
+  };
+}
+
+function summarizeVariant(
+  samples: readonly AggregatedSample[],
+): VariantBenchmarkSummary {
+  const initDurations = samples.flatMap((sample) => sample.initDurationsMs);
+  return {
+    wallClockMs: summarize(samples.map((sample) => sample.wallClockMs)),
+    lambdaDurationMs: summarize(
+      samples.map((sample) => sample.lambdaDurationMs),
+    ),
+    billedDurationMs: summarize(
+      samples.map((sample) => sample.billedDurationMs),
+    ),
+    samplesWithInitDuration: samples.filter(
+      (sample) => sample.initDurationsMs.length > 0,
+    ).length,
+    initDurationMs: initDurations.length === 0
+      ? null
+      : summarize(initDurations),
+  };
 }
 
 function readReportNumber(line: string, pattern: RegExp): number {

@@ -238,7 +238,9 @@ describe("generateFusionHandlers", () => {
           context: object,
         ) => Promise<Record<string, unknown>> | Record<string, unknown>;
       };
-      event = await sourceModule.handler(event, { requestId: "original" });
+      const result = sourceModule.handler(event, { requestId: "original" });
+      expect(result).toBeInstanceOf(Promise);
+      event = await result;
     }
     expect(event).toMatchObject({
       orderId: "original-order",
@@ -246,5 +248,21 @@ describe("generateFusionHandlers", () => {
       receiptSent: true,
       trace: ["validate", "charge", "receipt"],
     });
+  });
+
+  it("adds a sanitized suffix to original comparison names", async () => {
+    const examplesDirectory = join(__dirname, "..", "examples");
+    const workflow = await parseWorkflowFile(join(
+      examplesDirectory,
+      "sequential.yaml",
+    ));
+    const artifacts = await generateOriginalHandlers(
+      workflow,
+      examplesDirectory,
+      outputDirectory,
+      { nameSuffix: "async fix" },
+    );
+    expect(artifacts[0]?.functionName)
+      .toBe("sequential-validate-original-async-fix");
   });
 });

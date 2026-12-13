@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import {
   benchmarkObservedInvocations,
+  benchmarkControlledComparison,
   BenchmarkError,
   compareFusionGroupOutput,
   OutputComparisonError,
@@ -75,9 +76,58 @@ describe("observed Lambda benchmark", () => {
       memorySizeMb: 128,
       maxMemoryUsedMb: 70,
     });
+
     expect(parseLambdaReport(coldReport)).toMatchObject({
       durationMs: 20,
       initDurationMs: 149.5,
+    });
+  });
+
+  describe("controlled original versus fused benchmark", () => {
+    const report =
+      "REPORT RequestId: test\tDuration: 10.00 ms\tBilled Duration: 11 ms\tMemory Size: 128 MB\tMax Memory Used: 70 MB\t\n";
+
+    it("aggregates original chain and fused samples with equivalent outputs", async () => {
+      const originalNames = ["validate", "charge", "receipt"];
+      await expect(benchmarkControlledComparison(
+        2,
+        { trace: [] },
+        originalNames,
+        async (functionName, event) => ({
+          payload: {
+            trace: [
+              ...((event as { trace: string[] }).trace),
+              functionName,
+            ],
+          },
+          logs: report,
+        }),
+        async () => ({
+          payload: { trace: originalNames },
+          logs: report,
+        }),
+      )).resolves.toMatchObject({
+        sampleCount: 2,
+        original: {
+          lambdaDurationMs: { min: 30, median: 30, max: 30, average: 30 },
+          billedDurationMs: { min: 33, median: 33, max: 33, average: 33 },
+        },
+        fused: {
+          lambdaDurationMs: { min: 10, median: 10, max: 10, average: 10 },
+        },
+        outputsEquivalent: true,
+        classification: "client-sequential-observed-comparison",
+      });
+    });
+
+    it("fails when one sample produces different output", async () => {
+      await expect(benchmarkControlledComparison(
+        1,
+        {},
+        ["first"],
+        async () => ({ payload: { ok: true }, logs: report }),
+        async () => ({ payload: { ok: false }, logs: report }),
+      )).rejects.toThrow("Benchmark output mismatch at $.ok");
     });
   });
 
