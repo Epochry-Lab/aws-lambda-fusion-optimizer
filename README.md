@@ -2,6 +2,8 @@
 
 Tools for parsing, optimizing, generating, deploying, and benchmarking AWS Lambda workflows.
 
+Final project materials are available in [docs/](./docs/README.md), including the report, slides, architecture, benchmark charts, user manual, threat model, cost analysis, and demo runbook.
+
 ## Workflow format
 
 Each workflow has a name and at least one step. A step identifies the Lambda function to run, its dependencies, and an optional condition.

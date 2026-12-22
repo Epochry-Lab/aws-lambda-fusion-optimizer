@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="300" viewBox="0 0 1100 300" role="img" aria-labelledby="title">
+  <title id="title">Local optimizer architecture</title><defs><style>.b{fill:#0d2037;stroke:#365778;stroke-width:2}.t{fill:#eef6ff;font:700 15px system-ui}.s{fill:#91a4bd;font:12px system-ui}.a{stroke:#4cc9f0;stroke-width:3;marker-end:url(#m)} </style><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#4cc9f0"/></marker></defs><rect width="1100" height="300" rx="18" fill="#07111f"/><text x="35" y="42" class="t" font-size="24">Local optimizer pipeline</text>
+  <g transform="translate(25 90)"><rect class="b" width="125" height="85" rx="12"/><text class="t" x="25" y="34">Workflow</text><text class="s" x="25" y="57">YAML / ASL</text></g><path class="a" d="M150 132h35"/>
+  <g transform="translate(185 90)"><rect class="b" width="125" height="85" rx="12"/><text class="t" x="28" y="34">Validate</text><text class="s" x="18" y="57">Schema + graph</text></g><path class="a" d="M310 132h35"/>
+  <g transform="translate(345 90)"><rect class="b" width="125" height="85" rx="12"/><text class="t" x="25" y="34">Optimize</text><text class="s" x="14" y="57">Safe fusion plan</text></g><path class="a" d="M470 132h35"/>
+  <g transform="translate(505 90)"><rect class="b" width="125" height="85" rx="12"/><text class="t" x="24" y="34">Generate</text><text class="s" x="18" y="57">Mediator code</text></g><path class="a" d="M630 132h35"/>
+  <g transform="translate(665 90)"><rect class="b" width="125" height="85" rx="12"/><text class="t" x="28" y="34">Package</text><text class="s" x="14" y="57">Bundle + ZIP</text></g><path class="a" d="M790 132h35"/>
+  <g transform="translate(825 90)"><rect class="b" width="125" height="85" rx="12"/><text class="t" x="32" y="34">Deploy</text><text class="s" x="12" y="57">Hash-approved AWS</text></g><path class="a" d="M950 132h25"/>
+  <g transform="translate(975 90)"><rect class="b" width="100" height="85" rx="12"/><text class="t" x="20" y="34">Verify</text><text class="s" x="14" y="57">Compare + test</text></g>
+  <text class="s" x="35" y="235">Conservative rules preserve conditions, branches, retries, catches, and data transformations unless explicitly supported.</text>
+</svg>

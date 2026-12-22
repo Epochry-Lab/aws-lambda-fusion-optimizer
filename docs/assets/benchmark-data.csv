@@ -1,0 +1,11 @@
+experiment,metric,original,optimized,unit,samples
+client-sequential,median_wall_clock,3040.24,990.85,ms,5
+client-sequential,average_wall_clock,3223.46,1002.19,ms,5
+client-sequential,median_lambda_duration,53.59,15.44,ms,5
+client-sequential,median_billed_duration,55,16,ms,5
+step-functions,minimum_duration,454,190,ms,5
+step-functions,median_duration,550,207,ms,5
+step-functions,maximum_duration,1447,570,ms,5
+step-functions,average_duration,700.4,291.6,ms,5
+step-functions,transitions_per_execution,3,1,count,5
+step-functions,estimated_cost_per_1000,0.075,0.025,USD,5
