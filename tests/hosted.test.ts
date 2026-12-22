@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { createHostedApiHandler } from "../src/hosted/api-handler";
 import type { OptimizationJob } from "../src/hosted/contracts";
+import { dashboardHtml } from "../src/hosted/dashboard";
 import type { HostedRepository } from "../src/hosted/repository";
 import { createHostedWorkerHandler } from "../src/hosted/worker-handler";
 
@@ -52,6 +53,14 @@ function memoryRepository(): HostedRepository & {
     },
   };
 }
+
+describe("hosted dashboard", () => {
+  it("serves syntactically valid browser JavaScript", () => {
+    const script = dashboardHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    expect(script).toBeDefined();
+    expect(() => new Function(script!)).not.toThrow();
+  });
+});
 
 const workflow = {
   name: "hosted",
