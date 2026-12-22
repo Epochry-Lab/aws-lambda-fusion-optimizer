@@ -42,6 +42,159 @@ describe("optimize command", () => {
     });
   });
 
+  it("analyzes and rewrites a local Step Functions definition", async () => {
+    const output: string[] = [];
+    const outputDirectory = await mkdtemp(join(tmpdir(), "asl-cli-"));
+    const definitionFile = join(
+      __dirname,
+      "..",
+      "examples",
+      "step-functions-sequential.json",
+    );
+    const rewritesFile = join(
+      __dirname,
+      "..",
+      "examples",
+      "step-functions-rewrites.json",
+    );
+    const rewrittenFile = join(outputDirectory, "optimized.json");
+    try {
+      await runCli([
+        "node",
+        "lambda-fusion",
+        "analyze-state-machine",
+        definitionFile,
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+      });
+
+      expect(JSON.parse(output.pop() ?? "").analysis.fusionCandidates)
+        .toHaveLength(1);
+
+      await runCli([
+        "node",
+        "lambda-fusion",
+        "rewrite-state-machine",
+        definitionFile,
+        "--rewrites",
+        rewritesFile,
+        "--output",
+        rewrittenFile,
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+      });
+      const persisted = JSON.parse(await readFile(rewrittenFile, "utf8")) as {
+        definition: { States: Record<string, unknown> };
+      };
+      expect(Object.keys(persisted.definition.States)).toEqual(["Validate"]);
+    } finally {
+      await rm(outputDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("plans, deploys, benchmarks, and cleans an exact state-machine manifest", async () => {
+    const output: string[] = [];
+    const directory = await mkdtemp(join(tmpdir(), "state-machine-cli-"));
+    const definitionFile = join(
+      __dirname,
+      "..",
+      "examples",
+      "step-functions-sequential.json",
+    );
+    const planFile = join(directory, "plan.json");
+    const manifestFile = join(directory, "manifest.json");
+    const reportFile = join(directory, "benchmark.json");
+    try {
+      await runCli([
+        "node", "lambda-fusion", "plan-state-machine", definitionFile,
+        "--name", "checkout", "--region", "us-east-1",
+        "--role-arn", "arn:aws:iam::123456789012:role/step-functions",
+        "--report", planFile,
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+        preflightStateMachine: async () => ({
+          contactsAws: true,
+          readOnly: true,
+          nameAvailable: true,
+        }),
+      });
+      const savedPlan = JSON.parse(await readFile(planFile, "utf8")) as {
+        plan: { definitionSha256: string };
+      };
+
+      await runCli([
+        "node", "lambda-fusion", "deploy-state-machine", planFile,
+        "--expected-definition-sha256", savedPlan.plan.definitionSha256,
+        "--manifest", manifestFile,
+        "--approve-create",
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+        deployStateMachine: async (plan) => ({
+          schemaVersion: 1,
+          name: plan.name,
+          region: plan.region,
+          stateMachineArn: "arn:aws:states:us-east-1:123:stateMachine:optimized",
+          versionArn: "arn:aws:states:us-east-1:123:stateMachine:optimized:1",
+          aliasArn: "arn:aws:states:us-east-1:123:stateMachine:optimized:TEST",
+          definitionSha256: plan.definitionSha256,
+          createdAt: new Date(0).toISOString(),
+        }),
+      });
+      const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as {
+        definitionSha256: string;
+        aliasArn: string;
+      };
+
+      await runCli([
+        "node", "lambda-fusion", "benchmark-state-machines",
+        "--original-alias-arn", manifest.aliasArn,
+        "--optimized-alias-arn", manifest.aliasArn,
+        "--payload", join(__dirname, "..", "examples", "test-event.json"),
+        "--report", reportFile,
+        "--original-transitions", "3",
+        "--optimized-transitions", "1",
+        "--samples", "5",
+        "--approve-execute",
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+        benchmarkStateMachines: async () => ({
+          sampleCount: 5,
+          outputsEquivalent: true,
+          originalDurationMs: { min: 10, median: 10, max: 10, average: 10 },
+          optimizedDurationMs: { min: 5, median: 5, max: 5, average: 5 },
+          medianSavingsMs: 5,
+          medianImprovementPercent: 50,
+          estimatedTransitionsPerExecution: { original: 3, optimized: 1 },
+          estimatedCostUsdPer1000Executions: {
+            original: 0.075,
+            optimized: 0.025,
+            savings: 0.05,
+          },
+        }),
+      });
+      expect(await readFile(reportFile, "utf8")).toContain("outputsEquivalent");
+
+      const cleanup = jest.fn(async () => undefined);
+      await runCli([
+        "node", "lambda-fusion", "cleanup-state-machine", manifestFile,
+        "--expected-definition-sha256", manifest.definitionSha256,
+        "--approve-delete",
+      ], {
+        writeOutput: (message) => output.push(message),
+        writeError: () => undefined,
+        cleanupStateMachine: cleanup,
+      });
+      expect(cleanup).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("filters candidates below the requested improvement", async () => {
     const output: string[] = [];
     const workflowFile = join(__dirname, "..", "examples", "sequential.yaml");

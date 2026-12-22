@@ -243,6 +243,28 @@ npm run dev -- benchmark-comparison generated\sequential.aws.yaml `
 
 The report compares client-observed end-to-end time, summed Lambda duration, and summed billed duration. It is not a Step Functions benchmark because the benchmark client performs the original sequential orchestration.
 
+## Step Functions integration
+
+Analyze a local Amazon States Language definition:
+
+```powershell
+npm run dev -- analyze-state-machine examples\step-functions-sequential.json
+```
+
+Apply reviewed rewrites and save a deterministic definition/hash:
+
+```powershell
+npm run dev -- rewrite-state-machine examples\step-functions-sequential.json `
+  --rewrites examples\step-functions-rewrites.json `
+  --output generated\optimized.state-machine.json
+```
+
+The recursive analyzer supports Task, Choice, Pass, Wait, Succeed, Fail, Map, and Parallel structures. It discovers eligible chains inside Map item processors and Parallel branches. Only direct Lambda Task ARNs with default data flow and no Retry, Catch, Parameters, ResultPath, InputPath, OutputPath, or other transformations are automatically fusible.
+
+Deployment always creates a separate optimized STANDARD state machine, publishes a version, and creates an alias. It does not modify the original state machine. Plans and manifests use canonical definition SHA-256 approval. Cleanup deletes only exact alias/state-machine ARNs or Lambda names listed in saved manifests.
+
+State-machine benchmark reports compare exact outputs and execution duration over five runs by default. Transition-cost estimates use a configurable/current pricing assumption and are estimates, not billing records.
+
 ## Examples
 
 | File | Structure | Expected result |

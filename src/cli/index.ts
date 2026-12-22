@@ -10,6 +10,7 @@ import {
 } from "../benchmark/benchmark-runner";
 import {
   createLambdaDeploymentPlans,
+  cleanupLambdaManifest,
   deployNewLambdaFunction,
   invokeDeployedLambda,
   preflightLambdaDeployment,
@@ -17,7 +18,26 @@ import {
   type LambdaDeploymentResult,
   type LambdaInvocationResult,
   type LambdaDeploymentPlan,
+  type LambdaCleanupManifest,
 } from "../aws/lambda-deployer";
+import {
+  analyzeStateMachine,
+  canonicalDefinitionHash,
+  parseStateMachineDefinition,
+  rewriteStateMachine,
+  type AslFusionRewrite,
+} from "../aws/step-functions";
+import {
+  benchmarkStateMachineAliases,
+  cleanupStateMachineManifest,
+  createStateMachineDeploymentPlan,
+  deployStateMachine,
+  importStateMachineDefinition,
+  preflightStateMachinePlan,
+  type StateMachineBenchmarkResult,
+  type StateMachineDeploymentPlan,
+  type StateMachineManifest,
+} from "../aws/state-machine-deployer";
 import {
   generateFusionHandlers,
   generateOriginalHandlers,
@@ -47,6 +67,30 @@ export interface CliDependencies {
     readonly approveInvoke: boolean;
     readonly event: unknown;
   }) => Promise<LambdaInvocationResult>;
+  readonly preflightStateMachine?: (
+    plan: StateMachineDeploymentPlan,
+  ) => Promise<{ contactsAws: true; readOnly: true; nameAvailable: true }>;
+  readonly deployStateMachine?: (
+    plan: StateMachineDeploymentPlan,
+    approval: { approveCreate: boolean; expectedDefinitionSha256: string },
+  ) => Promise<StateMachineManifest>;
+  readonly benchmarkStateMachines?: (options: {
+    sampleCount: number;
+    input: unknown;
+    originalAliasArn: string;
+    optimizedAliasArn: string;
+    originalTransitionCount: number;
+    optimizedTransitionCount: number;
+    region: string;
+  }) => Promise<StateMachineBenchmarkResult>;
+  readonly cleanupStateMachine?: (
+    manifest: StateMachineManifest,
+    approval: { approveDelete: boolean; expectedDefinitionSha256: string },
+  ) => Promise<void>;
+  readonly cleanupLambdas?: (
+    manifest: LambdaCleanupManifest,
+    approval: { approveDelete: boolean },
+  ) => Promise<void>;
 }
 
 const defaultDependencies: CliDependencies = {
@@ -102,6 +146,263 @@ export function createProgram(
               roundPercentage(group.estimatedImprovementPercent),
           })),
         }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("analyze-state-machine")
+    .description("Analyze a local Amazon States Language JSON definition")
+    .argument("<definition-file>", "path to the state-machine JSON file")
+    .action(async (definitionFile: string) => {
+      try {
+        const definition = parseStateMachineDefinition(JSON.parse(
+          await readFile(definitionFile, "utf8"),
+        ) as unknown);
+        dependencies.writeOutput(JSON.stringify({
+          definitionSha256: canonicalDefinitionHash(definition),
+          analysis: analyzeStateMachine(definition),
+        }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("import-state-machine")
+    .description("Read one AWS state-machine definition without modifying it")
+    .argument("<state-machine-arn>", "AWS Step Functions state-machine ARN")
+    .requiredOption("--region <region>", "AWS region")
+    .requiredOption("--output <file>", "ignored imported definition JSON path")
+    .action(async (
+      stateMachineArn: string,
+      options: { region: string; output: string },
+    ) => {
+      try {
+        const imported = await importStateMachineDefinition(
+          stateMachineArn,
+          options.region,
+        );
+        const result = {
+          name: imported.name,
+          definitionSha256: canonicalDefinitionHash(imported.definition),
+          definition: imported.definition,
+          analysis: analyzeStateMachine(imported.definition),
+        };
+        await writeFile(options.output, JSON.stringify(result, null, 2), "utf8");
+        dependencies.writeOutput(JSON.stringify(result, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("rewrite-state-machine")
+    .description("Apply reviewed safe fusion rewrites to local ASL JSON")
+    .argument("<definition-file>", "path to the state-machine JSON file")
+    .requiredOption("--rewrites <file>", "path to reviewed rewrite JSON")
+    .requiredOption("--output <file>", "path for rewritten definition JSON")
+    .action(async (
+      definitionFile: string,
+      options: { rewrites: string; output: string },
+    ) => {
+      try {
+        const definition = parseStateMachineDefinition(JSON.parse(
+          await readFile(definitionFile, "utf8"),
+        ) as unknown);
+        const rewrites = JSON.parse(
+          await readFile(options.rewrites, "utf8"),
+        ) as AslFusionRewrite[];
+        if (!Array.isArray(rewrites)) {
+          throw new Error("Rewrite file must contain a JSON array");
+        }
+        const rewritten = rewriteStateMachine(definition, rewrites);
+        const output = {
+          sourceDefinitionSha256: canonicalDefinitionHash(definition),
+          optimizedDefinitionSha256: canonicalDefinitionHash(rewritten),
+          definition: rewritten,
+        };
+        await writeFile(options.output, JSON.stringify(output, null, 2), "utf8");
+        dependencies.writeOutput(JSON.stringify(output, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("plan-state-machine")
+    .description("Create and preflight a separate state-machine deployment plan")
+    .argument("<definition-file>", "raw ASL JSON or rewrite output JSON")
+    .requiredOption("--name <name>", "source workflow name")
+    .requiredOption("--region <region>", "AWS region")
+    .requiredOption("--role-arn <arn>", "Step Functions execution role ARN")
+    .requiredOption("--report <file>", "ignored deployment-plan JSON path")
+    .option("--alias <name>", "new state-machine alias", "TEST")
+    .action(async (
+      definitionFile: string,
+      options: {
+        name: string;
+        region: string;
+        roleArn: string;
+        report: string;
+        alias: string;
+      },
+    ) => {
+      try {
+        const loaded = JSON.parse(await readFile(definitionFile, "utf8")) as unknown;
+        const definition = parseStateMachineDefinition(
+          isDefinitionWrapper(loaded) ? loaded.definition : loaded,
+        );
+        const plan = createStateMachineDeploymentPlan({
+          sourceName: options.name,
+          definition,
+          region: options.region,
+          roleArn: options.roleArn,
+          aliasName: options.alias,
+        });
+        const preflight = await (
+          dependencies.preflightStateMachine ?? preflightStateMachinePlan
+        )(plan);
+        const report = { plan, preflight };
+        await writeFile(options.report, JSON.stringify(report, null, 2), "utf8");
+        dependencies.writeOutput(JSON.stringify(report, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("deploy-state-machine")
+    .description("Create a separate versioned state machine and alias")
+    .argument("<plan-file>", "saved state-machine plan JSON")
+    .requiredOption("--expected-definition-sha256 <hash>", "approved definition hash")
+    .requiredOption("--manifest <file>", "ignored resource manifest JSON path")
+    .option("--approve-create", "approve creating AWS resources", false)
+    .action(async (
+      planFile: string,
+      options: {
+        expectedDefinitionSha256: string;
+        manifest: string;
+        approveCreate: boolean;
+      },
+    ) => {
+      try {
+        const loaded = JSON.parse(await readFile(planFile, "utf8")) as {
+          plan?: StateMachineDeploymentPlan;
+        } & Partial<StateMachineDeploymentPlan>;
+        const plan = loaded.plan ?? loaded as StateMachineDeploymentPlan;
+        const manifest = await (
+          dependencies.deployStateMachine ?? deployStateMachine
+        )(plan, {
+          approveCreate: options.approveCreate,
+          expectedDefinitionSha256: options.expectedDefinitionSha256,
+        });
+        await writeFile(options.manifest, JSON.stringify(manifest, null, 2), "utf8");
+        dependencies.writeOutput(JSON.stringify(manifest, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("benchmark-state-machines")
+    .description("Benchmark original and optimized state-machine aliases")
+    .requiredOption("--original-alias-arn <arn>", "original alias ARN")
+    .requiredOption("--optimized-alias-arn <arn>", "optimized alias ARN")
+    .requiredOption("--payload <file>", "JSON input file")
+    .requiredOption("--report <file>", "ignored benchmark JSON path")
+    .requiredOption("--original-transitions <count>", "original transitions", parsePositiveInteger)
+    .requiredOption("--optimized-transitions <count>", "optimized transitions", parsePositiveInteger)
+    .option("--samples <count>", "samples per variant", parseComparisonSampleCount, 5)
+    .option("--approve-execute", "approve state-machine executions", false)
+    .action(async (options: {
+      originalAliasArn: string;
+      optimizedAliasArn: string;
+      payload: string;
+      report: string;
+      originalTransitions: number;
+      optimizedTransitions: number;
+      samples: number;
+      approveExecute: boolean;
+    }) => {
+      try {
+        if (!options.approveExecute) throw new Error("Benchmark requires --approve-execute");
+        const benchmark = dependencies.benchmarkStateMachines
+          ?? ((benchmarkOptions) => benchmarkStateMachineAliases(benchmarkOptions));
+        const result = await benchmark({
+          sampleCount: options.samples,
+          input: JSON.parse(await readFile(options.payload, "utf8")) as unknown,
+          originalAliasArn: options.originalAliasArn,
+          optimizedAliasArn: options.optimizedAliasArn,
+          originalTransitionCount: options.originalTransitions,
+          optimizedTransitionCount: options.optimizedTransitions,
+          region: inferRegionFromArn(options.optimizedAliasArn),
+        });
+        await writeFile(options.report, JSON.stringify(result, null, 2), "utf8");
+        dependencies.writeOutput(JSON.stringify(result, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
+  program
+    .command("cleanup-state-machine")
+    .description("Delete only resources listed in an exact saved manifest")
+    .argument("<manifest-file>", "saved state-machine manifest JSON")
+    .requiredOption("--expected-definition-sha256 <hash>", "manifest definition hash")
+    .option("--approve-delete", "approve alias and state-machine deletion", false)
+    .action(async (
+      manifestFile: string,
+      options: { expectedDefinitionSha256: string; approveDelete: boolean },
+    ) => {
+      try {
+        const manifest = JSON.parse(
+          await readFile(manifestFile, "utf8"),
+        ) as StateMachineManifest;
+        const cleanup = dependencies.cleanupStateMachine
+          ?? ((savedManifest, approval) => cleanupStateMachineManifest(
+            savedManifest,
+            approval,
+          ));
+        await cleanup(manifest, {
+          approveDelete: options.approveDelete,
+          expectedDefinitionSha256: options.expectedDefinitionSha256,
+        });
+
+  program
+        .command("cleanup-lambdas")
+        .description("Delete only Lambda names listed in an exact saved manifest")
+        .argument("<manifest-file>", "saved Lambda cleanup manifest JSON")
+        .option("--approve-delete", "approve deleting listed Lambdas", false)
+        .action(async (
+          manifestFile: string,
+          options: { approveDelete: boolean },
+        ) => {
+          try {
+            const manifest = JSON.parse(
+              await readFile(manifestFile, "utf8"),
+            ) as LambdaCleanupManifest;
+            const cleanup = dependencies.cleanupLambdas
+              ?? ((savedManifest, approval) => cleanupLambdaManifest(
+                savedManifest,
+                approval,
+              ));
+            await cleanup(manifest, { approveDelete: options.approveDelete });
+            dependencies.writeOutput(JSON.stringify({ deleted: true }, null, 2));
+          } catch (error) {
+            dependencies.writeError(getErrorMessage(error));
+            process.exitCode = 1;
+          }
+        });
+        dependencies.writeOutput(JSON.stringify({ deleted: true }, null, 2));
       } catch (error) {
         dependencies.writeError(getErrorMessage(error));
         process.exitCode = 1;
@@ -706,7 +1007,30 @@ function parseComparisonSampleCount(value: string): number {
   if (!Number.isInteger(count) || count < 1 || count > 20) {
     throw new Error("Comparison sample count must be from 1 through 20");
   }
+
   return count;
+}
+
+function parsePositiveInteger(value: string): number {
+  const number = Number(value);
+  if (!Number.isInteger(number) || number < 1) {
+    throw new Error("Value must be a positive integer");
+  }
+  return number;
+}
+
+function isDefinitionWrapper(value: unknown): value is { definition: unknown } {
+  return typeof value === "object"
+    && value !== null
+    && "definition" in value;
+}
+
+function inferRegionFromArn(arn: string): string {
+  const region = arn.split(":")[3];
+  if (region === undefined || region === "") {
+    throw new Error(`Cannot infer AWS region from ARN: "${arn}"`);
+  }
+  return region;
 }
 
 function roundPercentage(value: number): number {

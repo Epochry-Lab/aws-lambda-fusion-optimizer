@@ -6,6 +6,7 @@ import {
 } from "@aws-sdk/client-iam";
 import {
   CreateFunctionCommand,
+  DeleteFunctionCommand,
   GetFunctionCommand,
   InvokeCommand,
   LambdaClient,
@@ -131,6 +132,19 @@ export class LambdaInvocationError extends Error {
     super(message, options);
     this.name = "LambdaInvocationError";
   }
+}
+
+export interface LambdaCleanupManifest {
+  readonly schemaVersion: 1;
+  readonly region: string;
+  readonly functions: readonly {
+    readonly functionName: string;
+    readonly zipSha256: string;
+  }[];
+}
+
+export interface LambdaCleanupClient {
+  readonly deleteFunction: (functionName: string) => Promise<void>;
 }
 
 export async function createLambdaDeploymentPlans(
@@ -334,6 +348,7 @@ export async function invokeDeployedLambda(
       "Invoking a Lambda requires explicit --approve-invoke confirmation",
     );
   }
+
   if (!/^[1-9]\d*$/.test(options.expectedVersion)) {
     throw new LambdaInvocationError(
       "Expected version must be a positive published Lambda version",
@@ -404,6 +419,27 @@ export async function invokeDeployedLambda(
       `Lambda invocation failed: ${getErrorMessage(error)}`,
       { cause: error },
     );
+  }
+}
+
+export async function cleanupLambdaManifest(
+  manifest: LambdaCleanupManifest,
+  approval: { readonly approveDelete: boolean },
+  client?: LambdaCleanupClient,
+): Promise<void> {
+  if (!approval.approveDelete) {
+    throw new LambdaDeploymentError("Lambda cleanup requires explicit approval");
+  }
+  if (manifest.schemaVersion !== 1 || manifest.functions.length === 0) {
+    throw new LambdaDeploymentError("Lambda cleanup manifest is invalid or empty");
+  }
+  const cleanupClient = client ?? createLambdaCleanupClient(manifest.region);
+  for (const resource of manifest.functions) {
+    if (!/^[A-Za-z0-9-_]{1,64}$/.test(resource.functionName)
+      || !/^[a-f0-9]{64}$/.test(resource.zipSha256)) {
+      throw new LambdaDeploymentError("Lambda cleanup manifest contains invalid resource data");
+    }
+    await cleanupClient.deleteFunction(resource.functionName);
   }
 }
 
@@ -495,6 +531,15 @@ function createLambdaInvokeClient(region: string): LambdaInvokeClient {
         payload: response.Payload,
         logResult: response.LogResult,
       };
+    },
+  };
+}
+
+function createLambdaCleanupClient(region: string): LambdaCleanupClient {
+  const lambda = new LambdaClient({ region });
+  return {
+    deleteFunction: async (functionName) => {
+      await lambda.send(new DeleteFunctionCommand({ FunctionName: functionName }));
     },
   };
 }

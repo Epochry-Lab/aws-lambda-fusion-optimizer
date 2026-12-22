@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import {
   AwsPreflightError,
+  cleanupLambdaManifest,
   createLambdaDeploymentPlans,
   DeploymentPlanError,
   deployNewLambdaFunction,
@@ -16,6 +17,7 @@ import {
   type LambdaDeploymentPlan,
   type LambdaCreateClient,
   type LambdaInvokeClient,
+  type LambdaCleanupClient,
 } from "../src/aws/lambda-deployer";
 import { generateFusionHandlers } from "../src/generator/code-generator";
 import { WorkflowGraph } from "../src/graph/workflow-graph";
@@ -348,6 +350,7 @@ describe("createLambdaDeploymentPlans", () => {
           payload: { processed: true },
           logs: "START\nREPORT\n",
         });
+
       });
 
       it("rejects version mismatches before invocation", async () => {
@@ -392,6 +395,26 @@ describe("createLambdaDeploymentPlans", () => {
           event: { content: "a".repeat(6 * 1024 * 1024) },
         }, createInvokeClient())).rejects.toBeInstanceOf(LambdaInvocationError);
       });
+    });
+
+    it("cleans only exact Lambda manifest names after approval", async () => {
+      const deleteFunction = jest.fn(async () => undefined);
+      const client: LambdaCleanupClient = { deleteFunction };
+      const manifest = {
+        schemaVersion: 1 as const,
+        region: "us-east-1",
+        functions: [{
+          functionName: "checkout-fused",
+          zipSha256: "a".repeat(64),
+        }],
+      };
+      await expect(cleanupLambdaManifest(
+        manifest,
+        { approveDelete: false },
+        client,
+      )).rejects.toThrow("explicit approval");
+      await cleanupLambdaManifest(manifest, { approveDelete: true }, client);
+      expect(deleteFunction).toHaveBeenCalledWith("checkout-fused");
     });
   });
 });

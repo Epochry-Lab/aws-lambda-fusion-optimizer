@@ -977,6 +977,36 @@ Deletion was verified by checking that every exact Lambda name and log-group nam
 
 The temporary `lambda:DeleteFunction` and CloudWatch Logs cleanup permissions can now be removed from the deployer policy if desired.
 
+## Step Functions completion phase
+
+Status: implemented and locally validated; sandbox deployment requires separate reviewed plans and IAM role
+
+### Recursive ASL support
+
+The project now parses and validates Amazon States Language definitions containing Task, Choice, Pass, Wait, Succeed, Fail, Map, and Parallel states. It recursively inspects Map `Iterator`/`ItemProcessor` definitions and Parallel branches.
+
+Safe fusion discovery is deliberately conservative. A chain is eligible only when each state is a direct Lambda Task ARN, transitions are one-to-one, and the Task has default data flow with no Retry, Catch, Parameters, ResultPath, InputPath, OutputPath, credentials, or other behavior-changing fields. Unsupported future state types are reported rather than discarded.
+
+### Rewriting
+
+Reviewed rewrite files identify an exact nested path, exact ordered state list, and fused Lambda ARN. The rewriter clones the original definition, replaces only currently safe candidates, preserves the final successor or End behavior, validates the result, and emits canonical source/optimized SHA-256 hashes.
+
+### Safe deployment lifecycle
+
+The Step Functions lifecycle always creates a separate STANDARD state machine. Creation publishes an immutable version and creates an alias routing 100% to that version. The original state machine is never updated. Deployment requires an exact approved definition hash and create-only name preflight.
+
+### Benchmark and cost comparison
+
+Original and optimized aliases can be executed five times by default with identical input. Outputs must match exactly. Reports summarize duration and estimate Standard Workflow transition cost from explicit original/optimized transition counts. The cost calculation is an estimate based on a supplied/default price per 1,000 transitions, not an AWS invoice.
+
+### Rollback and cleanup
+
+State-machine cleanup can delete only the alias and state-machine ARNs recorded in an exact manifest after hash and approval checks. Lambda cleanup can delete only exact names and hashes listed in a saved manifest. Automatic wildcard deletion is not implemented.
+
+### Remaining sandbox setup
+
+Real Step Functions deployment needs a distinct execution role that trusts `states.amazonaws.com` and can invoke the required Lambda functions. The deployer identity needs read/create/version/alias/start/describe/delete permissions scoped to optimizer-created sandbox state machines. Exact plans must be reviewed before writes.
+
 ## First successful live output-equivalence check
 
 Status: complete

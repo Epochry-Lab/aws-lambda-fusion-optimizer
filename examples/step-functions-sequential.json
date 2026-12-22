@@ -1,0 +1,21 @@
+{
+  "Comment": "Sequential Lambda workflow",
+  "StartAt": "Validate",
+  "States": {
+    "Validate": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-1:123456789012:function:validate-order",
+      "Next": "Charge"
+    },
+    "Charge": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-1:123456789012:function:charge-payment",
+      "Next": "Receipt"
+    },
+    "Receipt": {
+      "Type": "Task",
+      "Resource": "arn:aws:lambda:us-east-1:123456789012:function:send-receipt",
+      "End": true
+    }
+  }
+}
