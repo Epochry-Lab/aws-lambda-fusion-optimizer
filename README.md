@@ -301,6 +301,19 @@ All non-health API routes require the `x-fusion-api-key` header configured throu
 
 The current hosted MVP focuses on hosted analysis and approval orchestration. The existing guarded CLI remains the deployment/benchmark/cleanup engine for generated resources; connecting every deployment phase directly into the hosted management state machine is future production hardening.
 
+### Hosted dashboard
+
+The API root serves a responsive dashboard for:
+
+- Submitting workflow JSON.
+- Polling job status.
+- Viewing fusion candidates and estimated savings.
+- Approving or rejecting plans.
+- Viewing stored benchmark reports when available.
+- Cleaning job workflow/plan/report S3 artifacts.
+
+Enter the locally stored API secret in the dashboard before using protected actions. The secret is kept in browser local storage for this sandbox demo; use Cognito/JWT or IAM authorization for production.
+
 ## Examples
 
 | File | Structure | Expected result |

@@ -165,6 +165,13 @@ Resources:
       RouteKey: GET /health
       Target: !Sub integrations/${ApiIntegration}
 
+  DashboardRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /
+      Target: !Sub integrations/${ApiIntegration}
+
   CreateJobRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
@@ -177,6 +184,27 @@ Resources:
     Properties:
       ApiId: !Ref HttpApi
       RouteKey: GET /jobs/{jobId}
+      Target: !Sub integrations/${ApiIntegration}
+
+  GetPlanRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /jobs/{jobId}/plan
+      Target: !Sub integrations/${ApiIntegration}
+
+  GetReportRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /jobs/{jobId}/report
+      Target: !Sub integrations/${ApiIntegration}
+
+  CleanupJobRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: DELETE /jobs/{jobId}
       Target: !Sub integrations/${ApiIntegration}
 
   ApproveJobRoute:

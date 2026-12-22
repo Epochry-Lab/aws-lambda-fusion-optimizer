@@ -1,4 +1,9 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import {
   DynamoDBDocumentClient,
@@ -12,6 +17,7 @@ import type { OptimizationJob, JobStatus } from "./contracts";
 export interface HostedRepository {
   readonly putJson: (key: string, value: unknown) => Promise<void>;
   readonly getJson: (key: string) => Promise<unknown>;
+  readonly deleteObject: (key: string) => Promise<void>;
   readonly putJob: (job: OptimizationJob) => Promise<void>;
   readonly getJob: (jobId: string) => Promise<OptimizationJob | undefined>;
   readonly updateJob: (
@@ -53,6 +59,12 @@ export function createHostedRepository(options: {
       }));
       if (response.Body === undefined) throw new Error(`S3 object has no body: ${key}`);
       return JSON.parse(await response.Body.transformToString("utf8")) as unknown;
+    },
+    deleteObject: async (key) => {
+      await s3.send(new DeleteObjectCommand({
+        Bucket: options.bucketName,
+        Key: key,
+      }));
     },
     putJob: async (job) => {
       await document.send(new PutCommand({

@@ -17,6 +17,7 @@ function memoryRepository(): HostedRepository & {
     jobs,
     putJson: async (key, value) => { json.set(key, value); },
     getJson: async (key) => json.get(key),
+    deleteObject: async (key) => { json.delete(key); },
     putJob: async (job) => { jobs.set(job.jobId, job); },
     getJob: async (jobId) => jobs.get(jobId),
     updateJob: async (jobId, status, updates = {}) => {
@@ -102,11 +103,58 @@ describe("hosted optimizer MVP", () => {
       createJobId: () => "job",
       apiSecret: "secret",
     });
+
     await expect(handler({
       requestContext: { http: { method: "GET" } },
       rawPath: "/jobs/job",
       pathParameters: { jobId: "job" },
     })).resolves.toMatchObject({ statusCode: 401 });
+  });
+
+  it("serves the dashboard and safely cleans job artifacts", async () => {
+    const repository = memoryRepository();
+    await repository.putJson("jobs/job/workflow.json", workflow);
+    await repository.putJson("jobs/job/plan.json", { fusionGroups: [] });
+    await repository.putJob({
+      jobId: "job",
+      status: "COMPLETED",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      workflowKey: "jobs/job/workflow.json",
+      planKey: "jobs/job/plan.json",
+      minimumImprovementPercent: 0,
+    });
+    const handler = createHostedApiHandler({
+      repository,
+      startExecution: async () => "execution",
+      approveTask: async () => undefined,
+      now: () => new Date(),
+      createJobId: () => "job",
+      apiSecret: "secret",
+    });
+    const dashboard = await handler({
+      requestContext: { http: { method: "GET" } },
+      rawPath: "/",
+    });
+    expect(dashboard.headers["content-type"]).toContain("text/html");
+    expect(dashboard.body).toContain("Lambda Fusion Optimizer");
+
+    const plan = await handler({
+      requestContext: { http: { method: "GET" } },
+      rawPath: "/jobs/job/plan",
+      pathParameters: { jobId: "job" },
+      headers: { "x-fusion-api-key": "secret" },
+    });
+    expect(plan.statusCode).toBe(200);
+
+    const cleaned = await handler({
+      requestContext: { http: { method: "DELETE" } },
+      rawPath: "/jobs/job",
+      pathParameters: { jobId: "job" },
+      headers: { "x-fusion-api-key": "secret" },
+    });
+    expect(JSON.parse(cleaned.body).status).toBe("CLEANED");
+    expect(repository.json.size).toBe(0);
   });
 
   it("analyzes a job and saves its fusion plan", async () => {

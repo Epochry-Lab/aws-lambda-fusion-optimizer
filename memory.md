@@ -1055,6 +1055,16 @@ The first live job status response exposed the internal Step Functions callback 
 
 After redeployment, unauthorized access was rejected, authorized approve/reject flows completed, and no public response contained a callback token.
 
+## Hosted web dashboard
+
+Status: deployed and live
+
+The HTTP API root now serves a responsive single-page dashboard. It supports workflow submission, job lookup and polling, fusion-plan metrics, approval/rejection, report retrieval, and deletion of per-job S3 artifacts through the protected API.
+
+The dashboard itself is public static HTML, while every data-changing or job-reading route requires the shared sandbox API secret. The secret is entered by the user and stored only in browser local storage. This is suitable for a sandbox demonstration but should be replaced with Cognito/JWT or IAM authentication for production.
+
+Live verification confirmed the HTML page, protected plan endpoint, and cleanup endpoint. The hosted CloudFormation stack remained `UPDATE_COMPLETE`, both Lambdas remained Active, and callback tokens stayed private.
+
 ### Hosted MVP boundary
 
 The hosted management workflow provides submit, analyze, persist, approve/reject, complete, and fail orchestration. Existing guarded CLI modules remain the full deployment, benchmark, rollback, and cleanup engine. Directly moving all resource-changing optimizer phases into hosted workers remains production hardening because it requires broader hosted-role permissions, stronger identity-based approval, and detailed audit controls.

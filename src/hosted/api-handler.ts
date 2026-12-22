@@ -12,6 +12,7 @@ import {
   type OptimizationJob,
 } from "./contracts";
 import { createHostedRepository, type HostedRepository } from "./repository";
+import { dashboardHtml } from "./dashboard";
 
 export interface HostedApiDependencies {
   readonly repository: HostedRepository;
@@ -29,6 +30,13 @@ export function createHostedApiHandler(dependencies: HostedApiDependencies) {
       const path = event.rawPath ?? "";
       if (method === "GET" && path === "/health") {
         return response(200, { status: "ok" });
+      }
+      if (method === "GET" && path === "/") {
+        return {
+          statusCode: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+          body: dashboardHtml,
+        };
       }
       if (dependencies.apiSecret !== undefined
         && event.headers?.["x-fusion-api-key"] !== dependencies.apiSecret) {
@@ -56,10 +64,33 @@ export function createHostedApiHandler(dependencies: HostedApiDependencies) {
       }
       const jobId = event.pathParameters?.jobId;
       if (method === "GET" && jobId !== undefined) {
+        if (path.endsWith("/plan")) {
+          const job = await dependencies.repository.getJob(jobId);
+          if (job?.planKey === undefined) {
+            return response(404, { error: "Plan not available" });
+          }
+          return response(200, await dependencies.repository.getJson(job.planKey));
+        }
+        if (path.endsWith("/report")) {
+          const job = await dependencies.repository.getJob(jobId);
+          if (job?.reportKey === undefined) {
+            return response(404, { error: "Report not available" });
+          }
+          return response(200, await dependencies.repository.getJson(job.reportKey));
+        }
         const job = await dependencies.repository.getJob(jobId);
         return job === undefined
           ? response(404, { error: "Job not found" })
           : response(200, publicJob(job));
+      }
+      if (method === "DELETE" && jobId !== undefined) {
+        const job = await dependencies.repository.getJob(jobId);
+        if (job === undefined) return response(404, { error: "Job not found" });
+        for (const key of [job.workflowKey, job.planKey, job.reportKey]) {
+          if (key !== undefined) await dependencies.repository.deleteObject(key);
+        }
+        const updated = await dependencies.repository.updateJob(jobId, "CLEANED");
+        return response(200, publicJob(updated));
       }
       if (method === "POST" && jobId !== undefined
         && (path.endsWith("/approve") || path.endsWith("/reject"))) {
