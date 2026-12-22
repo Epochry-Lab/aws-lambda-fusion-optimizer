@@ -17,6 +17,12 @@ function memoryRepository(): HostedRepository & {
     jobs,
     putJson: async (key, value) => { json.set(key, value); },
     getJson: async (key) => json.get(key),
+    getBytes: async (key) => {
+      const value = json.get(key);
+      return value instanceof Uint8Array
+        ? value
+        : new TextEncoder().encode(String(value ?? ""));
+    },
     deleteObject: async (key) => { json.delete(key); },
     putJob: async (job) => { jobs.set(job.jobId, job); },
     getJob: async (jobId) => jobs.get(jobId),
@@ -102,6 +108,8 @@ describe("hosted optimizer MVP", () => {
       now: () => new Date(),
       createJobId: () => "job",
       apiSecret: "secret",
+      deleteFunction: async () => undefined,
+      deleteLogGroup: async () => undefined,
     });
 
     await expect(handler({
@@ -168,6 +176,7 @@ describe("hosted optimizer MVP", () => {
       workflowKey: "jobs/job-1/workflow.json",
       minimumImprovementPercent: 0,
     });
+
     const worker = createHostedWorkerHandler(repository);
     const analyzed = await worker({ action: "ANALYZE", jobId: "job-1" });
     expect(analyzed).toMatchObject({
@@ -177,6 +186,45 @@ describe("hosted optimizer MVP", () => {
     expect(repository.json.get("jobs/job-1/plan.json")).toMatchObject({
       fusionGroups: [{ steps: ["a", "b"] }],
     });
+  });
+
+  it("deploys a fresh job-specific fused Lambda after approval", async () => {
+    const repository = memoryRepository();
+    const artifact = new TextEncoder().encode("artifact");
+    const { createHash } = await import("node:crypto");
+    const hash = createHash("sha256").update(artifact).digest("hex");
+    await repository.putJson("hosted/fused-demo.zip", artifact);
+    await repository.putJson("jobs/job/plan.json", { fusionGroups: [{}] });
+    await repository.putJob({
+      jobId: "job",
+      status: "APPROVED",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      workflowKey: "jobs/job/workflow.json",
+      planKey: "jobs/job/plan.json",
+      minimumImprovementPercent: 0,
+    });
+    const createFunction = jest.fn(async () => ({
+      arn: "arn:aws:lambda:us-east-1:123:function:lambda-fusion-job-job",
+      version: "1",
+    }));
+    const waitUntilActive = jest.fn(async () => undefined);
+    const worker = createHostedWorkerHandler(repository, {
+      artifactKey: "hosted/fused-demo.zip",
+      expectedArtifactSha256: hash,
+      client: { createFunction, waitUntilActive },
+    });
+    await expect(worker({ action: "DEPLOY", jobId: "job" }))
+      .resolves.toMatchObject({
+        status: "DEPLOYED",
+        deployedFunctionName: "lambda-fusion-job-job",
+        deployedFunctionVersion: "1",
+      });
+    expect(createFunction).toHaveBeenCalledWith(
+      "lambda-fusion-job-job",
+      artifact,
+    );
+    expect(waitUntilActive).toHaveBeenCalledWith("lambda-fusion-job-job");
   });
 
   it("defines a connected importable CloudFormation template", async () => {

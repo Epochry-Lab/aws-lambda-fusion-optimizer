@@ -10,6 +10,8 @@ export type JobStatus =
   | "ANALYZING"
   | "WAITING_FOR_APPROVAL"
   | "APPROVED"
+  | "DEPLOYING"
+  | "DEPLOYED"
   | "REJECTED"
   | "COMPLETED"
   | "FAILED"
@@ -27,6 +29,10 @@ export interface OptimizationJob {
   readonly planKey?: string;
   readonly reportKey?: string;
   readonly error?: string;
+  readonly deployedFunctionName?: string;
+  readonly deployedFunctionArn?: string;
+  readonly deployedFunctionVersion?: string;
+  readonly deployedArtifactSha256?: string;
 }
 
 export interface HttpApiEvent {

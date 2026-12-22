@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
+  DeleteFunctionCommand,
+  LambdaClient,
+} from "@aws-sdk/client-lambda";
+import {
+  CloudWatchLogsClient,
+  DeleteLogGroupCommand,
+  ResourceNotFoundException as LogGroupNotFoundException,
+} from "@aws-sdk/client-cloudwatch-logs";
+import {
   SendTaskSuccessCommand,
   SFNClient,
   StartExecutionCommand,
@@ -21,6 +30,8 @@ export interface HostedApiDependencies {
   readonly now: () => Date;
   readonly createJobId: () => string;
   readonly apiSecret?: string;
+  readonly deleteFunction?: (functionName: string) => Promise<void>;
+  readonly deleteLogGroup?: (functionName: string) => Promise<void>;
 }
 
 export function createHostedApiHandler(dependencies: HostedApiDependencies) {
@@ -86,6 +97,13 @@ export function createHostedApiHandler(dependencies: HostedApiDependencies) {
       if (method === "DELETE" && jobId !== undefined) {
         const job = await dependencies.repository.getJob(jobId);
         if (job === undefined) return response(404, { error: "Job not found" });
+        if (job.deployedFunctionName !== undefined) {
+          if (dependencies.deleteFunction === undefined) {
+            throw new Error("Hosted Lambda cleanup is not configured");
+          }
+          await dependencies.deleteFunction(job.deployedFunctionName);
+          await dependencies.deleteLogGroup?.(job.deployedFunctionName);
+        }
         for (const key of [job.workflowKey, job.planKey, job.reportKey]) {
           if (key !== undefined) await dependencies.repository.deleteObject(key);
         }
@@ -130,6 +148,8 @@ function defaultDependencies(): HostedApiDependencies {
       : { bucketName, tableName, region },
   );
   const sfn = new SFNClient(region === undefined ? {} : { region });
+  const lambda = new LambdaClient(region === undefined ? {} : { region });
+  const logs = new CloudWatchLogsClient(region === undefined ? {} : { region });
   return {
     repository,
     startExecution: async (jobId) => {
@@ -150,6 +170,21 @@ function defaultDependencies(): HostedApiDependencies {
     now: () => new Date(),
     createJobId: () => randomUUID(),
     apiSecret: required("API_SECRET"),
+    deleteFunction: async (functionName) => {
+      if (!functionName.startsWith("lambda-fusion-job-")) {
+        throw new Error("Refusing to delete a non-job Lambda");
+      }
+      await lambda.send(new DeleteFunctionCommand({ FunctionName: functionName }));
+    },
+    deleteLogGroup: async (functionName) => {
+      try {
+        await logs.send(new DeleteLogGroupCommand({
+          logGroupName: `/aws/lambda/${functionName}`,
+        }));
+      } catch (error) {
+        if (!(error instanceof LogGroupNotFoundException)) throw error;
+      }
+    },
   };
 }
 

@@ -179,7 +179,9 @@ Dashboard workflow:
 5. Poll until `WAITING_FOR_APPROVAL`.
 6. Review candidates and metrics.
 7. Approve or reject.
-8. Clean job artifacts when finished.
+8. On approval, watch `DEPLOYING` and then `COMPLETED`.
+9. Review the job-specific Lambda name, ARN, version, and artifact hash.
+10. Clean the job to delete that fused Lambda, its log group, and job artifacts.
 
 ## 10. Hosted packaging/deployment
 

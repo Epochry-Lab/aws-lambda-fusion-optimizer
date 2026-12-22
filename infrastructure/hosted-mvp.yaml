@@ -25,6 +25,13 @@ Parameters:
     Default: hosted/worker.zip
   WorkerCodeVersion:
     Type: String
+  FusedArtifactKey:
+    Type: String
+    Default: hosted/fused-demo.zip
+  FusedArtifactSha256:
+    Type: String
+  FusedLambdaRoleArn:
+    Type: String
 
 Resources:
   HostedApiFunction:
@@ -66,6 +73,9 @@ Resources:
         Variables:
           ARTIFACT_BUCKET: !Ref ArtifactBucketName
           JOBS_TABLE: !Ref JobsTableName
+          FUSED_ARTIFACT_KEY: !Ref FusedArtifactKey
+          FUSED_ARTIFACT_SHA256: !Ref FusedArtifactSha256
+          FUSED_LAMBDA_ROLE_ARN: !Ref FusedLambdaRoleArn
 
   OptimizerStateMachine:
     Type: AWS::StepFunctions::StateMachine
@@ -110,8 +120,22 @@ Resources:
             Choices:
               - Variable: $.approval.approved
                 BooleanEquals: true
-                Next: MarkCompleted
+                Next: DeployFusedLambda
             Default: MarkRejected
+          DeployFusedLambda:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: !GetAtt HostedWorkerFunction.Arn
+              Payload:
+                action: DEPLOY
+                jobId.$: $.jobId
+            OutputPath: $.Payload
+            Next: MarkCompleted
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.failure
+                Next: MarkFailed
           MarkCompleted:
             Type: Task
             Resource: arn:aws:states:::lambda:invoke

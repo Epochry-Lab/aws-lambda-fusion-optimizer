@@ -36,7 +36,7 @@ export const dashboardHtml = `<!doctype html>
       <div class="actions"><button onclick="approve()">Approve</button><button class="danger" onclick="reject()">Reject</button></div>
     </section>
     <section class="card">
-      <h2>Benchmark report</h2><pre id="report">No report available.</pre>
+      <h2>Deployment and report</h2><pre id="deployment">No deployment yet.</pre><pre id="report">No report available.</pre>
       <div class="actions"><button class="secondary" onclick="loadReport()">Refresh report</button><button class="danger" onclick="cleanup()">Clean job artifacts</button></div>
     </section>
   </div>
@@ -48,7 +48,7 @@ async function request(path,options={}){const headers={'content-type':'applicati
 async function health(){try{const r=await fetch('/health');$('connection').innerHTML='<span class="success">Connected: '+(await r.json()).status+'</span>'}catch(e){showError('connection',e)}}
 function loadExample(){$('workflow').value=JSON.stringify(example,null,2)}
 async function submitJob(){try{const body={workflow:JSON.parse($('workflow').value),minimumImprovementPercent:Number($('threshold').value)};const job=await request('/jobs',{method:'POST',body:JSON.stringify(body)});$('jobId').value=job.jobId;$('submitResult').innerHTML='<span class="success">Submitted '+job.jobId+'</span>';startPolling()}catch(e){showError('submitResult',e)}}
-async function loadJob(){try{const id=job();const value=await request('/jobs/'+id);$('jobSummary').innerHTML='<span class="status '+value.status+'">'+value.status+'</span> &nbsp; '+id;if(value.planKey)await loadPlan();if(['COMPLETED','FAILED','REJECTED','CLEANED'].includes(value.status))stopPolling()}catch(e){showError('jobSummary',e)}}
+async function loadJob(){try{const id=job();const value=await request('/jobs/'+id);$('jobSummary').innerHTML='<span class="status '+value.status+'">'+value.status+'</span> &nbsp; '+id;if(value.planKey)await loadPlan();$('deployment').textContent=value.deployedFunctionName?JSON.stringify({functionName:value.deployedFunctionName,functionArn:value.deployedFunctionArn,version:value.deployedFunctionVersion,artifactSha256:value.deployedArtifactSha256,state:value.status},null,2):'No deployment yet.';if(['COMPLETED','FAILED','REJECTED','CLEANED'].includes(value.status))stopPolling()}catch(e){showError('jobSummary',e)}}
 async function loadPlan(){try{const value=await request('/jobs/'+job()+'/plan');$('plan').textContent=JSON.stringify(value,null,2);const groups=value.fusionGroups||[];$('metrics').classList.remove('hidden');$('metrics').innerHTML='<div><strong>'+groups.length+'</strong>groups</div><div><strong>'+sum(groups,'estimatedSavingsMs')+' ms</strong>estimated saving</div><div><strong>'+max(groups,'estimatedImprovementPercent')+'%</strong>best improvement</div><div><strong>'+value.minimumImprovementPercent+'%</strong>threshold</div>'}catch(e){$('plan').textContent=e.message}}
 async function approve(){await decision('approve')} async function reject(){await decision('reject')}
 async function decision(action){try{await request('/jobs/'+job()+'/'+action,{method:'POST',body:'{}'});await loadJob()}catch(e){showError('jobSummary',e)}}

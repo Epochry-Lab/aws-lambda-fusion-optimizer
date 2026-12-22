@@ -301,7 +301,7 @@ The management workflow persists the submitted workflow, analyzes it, stores the
 
 All non-health API routes require the `x-fusion-api-key` header configured through the CloudFormation `ApiSecret` NoEcho parameter. Callback task tokens are stored internally in DynamoDB and are never returned by the public API.
 
-The current hosted MVP focuses on hosted analysis and approval orchestration. The existing guarded CLI remains the deployment/benchmark/cleanup engine for generated resources; connecting every deployment phase directly into the hosted management state machine is future production hardening.
+The existing guarded CLI remains the complete generic deployment, benchmark, Step Functions rewrite, and cleanup engine. For the hosted demonstration workflow, dashboard approval creates a fresh `lambda-fusion-job-<job-id>` Lambda from a reviewed, versioned S3 artifact, verifies its SHA-256, publishes a version, waits until Active, and records its ARN/version/status in the job. Dashboard cleanup deletes only that job-specific fused Lambda, its log group, and its S3 job artifacts; the original Lambda functions are never modified.
 
 ### Hosted dashboard
 

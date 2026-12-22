@@ -68,15 +68,18 @@ Steps:
 5. Wait for `WAITING_FOR_APPROVAL`.
 6. Show fusion-candidate metrics and plan JSON.
 7. Click **Approve**.
-8. Show final `COMPLETED` status.
-9. Use **Clean job artifacts** after recording if desired.
+8. Show status progress through `DEPLOYING` to `COMPLETED`.
+9. Show the fresh job-specific Lambda name, ARN, version, and artifact hash.
+10. Open Lambda Console and show `lambda-fusion-job-<job-id>` beside the three original functions.
+11. Use **Clean job artifacts** after recording to delete the generated fused Lambda, log group, and job files.
 
 Expected outcome:
 
 - Unauthorized API access is impossible without the secret.
 - No callback token appears on screen.
 - Workflow and plan are persisted.
-- Approval resumes Step Functions.
+- Approval resumes Step Functions and creates a fresh fused Lambda.
+- Cleanup leaves the original Lambdas untouched.
 
 ## Chapter 4 — Real benchmark evidence (60 seconds)
 
@@ -131,7 +134,7 @@ For a video under one minute:
 1. **0–10 s:** Dashboard title and workflow JSON.
 2. **10–25 s:** Submit and show `WAITING_FOR_APPROVAL`.
 3. **25–38 s:** Show candidate metrics and approve.
-4. **38–48 s:** Show `COMPLETED`.
+4. **38–48 s:** Show `DEPLOYING`, `COMPLETED`, and the new Lambda name.
 5. **48–60 s:** Show benchmark chart with 62.36% improvement.
 
 ## Privacy rules for recording

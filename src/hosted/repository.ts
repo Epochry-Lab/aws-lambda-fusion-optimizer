@@ -17,6 +17,7 @@ import type { OptimizationJob, JobStatus } from "./contracts";
 export interface HostedRepository {
   readonly putJson: (key: string, value: unknown) => Promise<void>;
   readonly getJson: (key: string) => Promise<unknown>;
+  readonly getBytes: (key: string) => Promise<Uint8Array>;
   readonly deleteObject: (key: string) => Promise<void>;
   readonly putJob: (job: OptimizationJob) => Promise<void>;
   readonly getJob: (jobId: string) => Promise<OptimizationJob | undefined>;
@@ -59,6 +60,14 @@ export function createHostedRepository(options: {
       }));
       if (response.Body === undefined) throw new Error(`S3 object has no body: ${key}`);
       return JSON.parse(await response.Body.transformToString("utf8")) as unknown;
+    },
+    getBytes: async (key) => {
+      const response = await s3.send(new GetObjectCommand({
+        Bucket: options.bucketName,
+        Key: key,
+      }));
+      if (response.Body === undefined) throw new Error(`S3 object has no body: ${key}`);
+      return response.Body.transformToByteArray();
     },
     deleteObject: async (key) => {
       await s3.send(new DeleteObjectCommand({

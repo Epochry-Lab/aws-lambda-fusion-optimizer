@@ -1065,6 +1065,12 @@ The dashboard itself is public static HTML, while every data-changing or job-rea
 
 Live verification confirmed the HTML page, protected plan endpoint, and cleanup endpoint. The hosted CloudFormation stack remained `UPDATE_COMPLETE`, both Lambdas remained Active, and callback tokens stayed private.
 
+### Hosted approval-driven fused deployment
+
+The hosted approval path was extended and verified in AWS. Each approved job uses the reviewed deterministic fused ZIP stored in versioned private S3, verifies its SHA-256, creates a fresh `lambda-fusion-job-<job-id>` Lambda, publishes a version, waits until Active, and stores the function name, ARN, version, and artifact hash in DynamoDB. The dashboard displays these fields.
+
+Dashboard cleanup deletes only the stored job-specific Lambda name, its CloudWatch log group, and the job's S3 workflow/plan/report objects. The three original demonstration Lambdas remain read-only and untouched. A live approve/deploy/cleanup test completed successfully.
+
 ### Hosted MVP boundary
 
 The hosted management workflow provides submit, analyze, persist, approve/reject, complete, and fail orchestration. Existing guarded CLI modules remain the full deployment, benchmark, rollback, and cleanup engine. Directly moving all resource-changing optimizer phases into hosted workers remains production hardening because it requires broader hosted-role permissions, stronger identity-based approval, and detailed audit controls.
