@@ -1,0 +1,135 @@
+import { randomUUID } from "node:crypto";
+import {
+  SendTaskSuccessCommand,
+  SFNClient,
+  StartExecutionCommand,
+} from "@aws-sdk/client-sfn";
+
+import { createJobSchema, type HttpApiEvent, type HttpResponse } from "./contracts";
+import { createHostedRepository, type HostedRepository } from "./repository";
+
+export interface HostedApiDependencies {
+  readonly repository: HostedRepository;
+  readonly startExecution: (jobId: string) => Promise<string>;
+  readonly approveTask: (token: string, approved: boolean) => Promise<void>;
+  readonly now: () => Date;
+  readonly createJobId: () => string;
+}
+
+export function createHostedApiHandler(dependencies: HostedApiDependencies) {
+  return async (event: HttpApiEvent): Promise<HttpResponse> => {
+    try {
+      const method = event.requestContext?.http?.method ?? "";
+      const path = event.rawPath ?? "";
+      if (method === "GET" && path === "/health") {
+        return response(200, { status: "ok" });
+      }
+      if (method === "POST" && path === "/jobs") {
+        const request = createJobSchema.parse(parseBody(event.body));
+        const jobId = dependencies.createJobId();
+        const now = dependencies.now().toISOString();
+        const workflowKey = `jobs/${jobId}/workflow.json`;
+        await dependencies.repository.putJson(workflowKey, request.workflow);
+        await dependencies.repository.putJob({
+          jobId,
+          status: "SUBMITTED",
+          createdAt: now,
+          updatedAt: now,
+          workflowKey,
+          minimumImprovementPercent: request.minimumImprovementPercent,
+        });
+        const executionArn = await dependencies.startExecution(jobId);
+        const job = await dependencies.repository.updateJob(jobId, "SUBMITTED", {
+          executionArn,
+        });
+        return response(202, job);
+      }
+      const jobId = event.pathParameters?.jobId;
+      if (method === "GET" && jobId !== undefined) {
+        const job = await dependencies.repository.getJob(jobId);
+        return job === undefined
+          ? response(404, { error: "Job not found" })
+          : response(200, job);
+      }
+      if (method === "POST" && jobId !== undefined
+        && (path.endsWith("/approve") || path.endsWith("/reject"))) {
+        const job = await dependencies.repository.getJob(jobId);
+        if (job === undefined) return response(404, { error: "Job not found" });
+        if (job.status !== "WAITING_FOR_APPROVAL" || job.taskToken === undefined) {
+          return response(409, { error: "Job is not waiting for approval" });
+        }
+        const approved = path.endsWith("/approve");
+        await dependencies.approveTask(job.taskToken, approved);
+        const updated = await dependencies.repository.updateJob(
+          jobId,
+          approved ? "APPROVED" : "REJECTED",
+        );
+        return response(200, updated);
+      }
+      return response(404, { error: "Route not found" });
+    } catch (error) {
+      return response(400, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+}
+
+function defaultDependencies(): HostedApiDependencies {
+  const region = process.env.AWS_REGION;
+  const bucketName = required("ARTIFACT_BUCKET");
+  const tableName = required("JOBS_TABLE");
+  const stateMachineArn = required("ORCHESTRATOR_ARN");
+  const repository = createHostedRepository(
+    region === undefined
+      ? { bucketName, tableName }
+      : { bucketName, tableName, region },
+  );
+  const sfn = new SFNClient(region === undefined ? {} : { region });
+  return {
+    repository,
+    startExecution: async (jobId) => {
+      const result = await sfn.send(new StartExecutionCommand({
+        stateMachineArn,
+        input: JSON.stringify({ jobId }),
+        name: `job-${jobId}`,
+      }));
+      if (result.executionArn === undefined) throw new Error("No execution ARN returned");
+      return result.executionArn;
+    },
+    approveTask: async (token, approved) => {
+      await sfn.send(new SendTaskSuccessCommand({
+        taskToken: token,
+        output: JSON.stringify({ approved }),
+      }));
+    },
+    now: () => new Date(),
+    createJobId: () => randomUUID(),
+  };
+}
+
+let cachedHandler: ReturnType<typeof createHostedApiHandler> | undefined;
+
+export const handler = async (event: HttpApiEvent): Promise<HttpResponse> => {
+  cachedHandler ??= createHostedApiHandler(defaultDependencies());
+  return cachedHandler(event);
+};
+
+function parseBody(body: string | null | undefined): unknown {
+  if (body === undefined || body === null || body === "") return {};
+  return JSON.parse(body) as unknown;
+}
+
+function response(statusCode: number, value: unknown): HttpResponse {
+  return {
+    statusCode,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(value),
+  };
+}
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === "") throw new Error(`${name} is required`);
+  return value;
+}

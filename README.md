@@ -265,6 +265,40 @@ Deployment always creates a separate optimized STANDARD state machine, publishes
 
 State-machine benchmark reports compare exact outputs and execution duration over five runs by default. Transition-cost estimates use a configurable/current pricing assumption and are estimates, not billing records.
 
+## AWS-hosted MVP
+
+The hosted MVP packages the optimizer as an AWS service:
+
+```text
+HTTP API -> API Lambda -> DynamoDB/S3 -> Management Step Functions -> Worker Lambda
+```
+
+Build hosted artifacts:
+
+```powershell
+npm run package:hosted
+```
+
+Artifacts are written under ignored `generated\hosted\`:
+
+```text
+api.zip
+worker.zip
+hosted-mvp.yaml
+```
+
+The hosted API supports:
+
+- `GET /health`
+- `POST /jobs`
+- `GET /jobs/{jobId}`
+- `POST /jobs/{jobId}/approve`
+- `POST /jobs/{jobId}/reject`
+
+The management workflow persists the submitted workflow, analyzes it, stores the plan, waits for a callback approval, and marks the job completed or rejected. See [AWS_HOSTED_MVP_SETUP.md](./AWS_HOSTED_MVP_SETUP.md) for the parallel AWS Console setup and integration values.
+
+The current hosted MVP focuses on hosted analysis and approval orchestration. The existing guarded CLI remains the deployment/benchmark/cleanup engine for generated resources; connecting every deployment phase directly into the hosted management state machine is future production hardening.
+
 ## Examples
 
 | File | Structure | Expected result |

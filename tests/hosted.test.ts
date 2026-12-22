@@ -1,0 +1,116 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { createHostedApiHandler } from "../src/hosted/api-handler";
+import type { OptimizationJob } from "../src/hosted/contracts";
+import type { HostedRepository } from "../src/hosted/repository";
+import { createHostedWorkerHandler } from "../src/hosted/worker-handler";
+
+function memoryRepository(): HostedRepository & {
+  json: Map<string, unknown>;
+  jobs: Map<string, OptimizationJob>;
+} {
+  const json = new Map<string, unknown>();
+  const jobs = new Map<string, OptimizationJob>();
+  return {
+    json,
+    jobs,
+    putJson: async (key, value) => { json.set(key, value); },
+    getJson: async (key) => json.get(key),
+    putJob: async (job) => { jobs.set(job.jobId, job); },
+    getJob: async (jobId) => jobs.get(jobId),
+    updateJob: async (jobId, status, updates = {}) => {
+      const current = jobs.get(jobId);
+      if (current === undefined) throw new Error("missing job");
+      const updated = {
+        ...current,
+        ...updates,
+        status,
+        updatedAt: "2026-01-01T00:00:01.000Z",
+      } as OptimizationJob;
+      jobs.set(jobId, updated);
+      return updated;
+    },
+  };
+}
+
+const workflow = {
+  name: "hosted",
+  defaults: { coldStartMs: 100, invocationMs: 15 },
+  steps: [
+    { id: "a", function: "a", executionMs: 10 },
+    { id: "b", function: "b", executionMs: 20, dependsOn: ["a"] },
+  ],
+};
+
+describe("hosted optimizer MVP", () => {
+  it("submits, persists, and approves a hosted job", async () => {
+    const repository = memoryRepository();
+    const approvals: Array<{ token: string; approved: boolean }> = [];
+    const handler = createHostedApiHandler({
+      repository,
+      startExecution: async (jobId) => `execution:${jobId}`,
+      approveTask: async (token, approved) => {
+        approvals.push({ token, approved });
+      },
+      now: () => new Date("2026-01-01T00:00:00.000Z"),
+      createJobId: () => "job-1",
+    });
+
+    const submitted = await handler({
+      requestContext: { http: { method: "POST" } },
+      rawPath: "/jobs",
+      body: JSON.stringify({ workflow, minimumImprovementPercent: 10 }),
+    });
+    expect(submitted.statusCode).toBe(202);
+    expect(repository.json.get("jobs/job-1/workflow.json")).toEqual(workflow);
+
+    await repository.updateJob("job-1", "WAITING_FOR_APPROVAL", {
+      taskToken: "token-1",
+      planKey: "jobs/job-1/plan.json",
+    });
+    const approved = await handler({
+      requestContext: { http: { method: "POST" } },
+      rawPath: "/jobs/job-1/approve",
+      pathParameters: { jobId: "job-1" },
+    });
+    expect(approved.statusCode).toBe(200);
+    expect(approvals).toEqual([{ token: "token-1", approved: true }]);
+  });
+
+  it("analyzes a job and saves its fusion plan", async () => {
+    const repository = memoryRepository();
+    await repository.putJson("jobs/job-1/workflow.json", workflow);
+    await repository.putJob({
+      jobId: "job-1",
+      status: "SUBMITTED",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      workflowKey: "jobs/job-1/workflow.json",
+      minimumImprovementPercent: 0,
+    });
+    const worker = createHostedWorkerHandler(repository);
+    const analyzed = await worker({ action: "ANALYZE", jobId: "job-1" });
+    expect(analyzed).toMatchObject({
+      status: "WAITING_FOR_APPROVAL",
+      planKey: "jobs/job-1/plan.json",
+    });
+    expect(repository.json.get("jobs/job-1/plan.json")).toMatchObject({
+      fusionGroups: [{ steps: ["a", "b"] }],
+    });
+  });
+
+  it("defines a connected importable CloudFormation template", async () => {
+    const template = await readFile(join(
+      __dirname,
+      "..",
+      "infrastructure",
+      "hosted-mvp.yaml",
+    ), "utf8");
+    expect(template).toContain("HostedApiFunction:");
+    expect(template).toContain("Type: AWS::Lambda::Function");
+    expect(template).toContain("Type: AWS::StepFunctions::StateMachine");
+    expect(template).toContain("Type: AWS::ApiGatewayV2::Api");
+    expect(template).toContain("ApiEndpoint:");
+  });
+});

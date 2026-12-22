@@ -1,0 +1,208 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: AWS Lambda Fusion Optimizer hosted MVP
+
+Parameters:
+  ArtifactBucketName:
+    Type: String
+  JobsTableName:
+    Type: String
+    Default: LambdaFusionOptimizationJobs
+  OptimizerRoleArn:
+    Type: String
+  OrchestratorRoleArn:
+    Type: String
+  ApiCodeKey:
+    Type: String
+    Default: hosted/api.zip
+  WorkerCodeKey:
+    Type: String
+    Default: hosted/worker.zip
+
+Resources:
+  HostedApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: lambda-fusion-hosted-api
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !Ref OptimizerRoleArn
+      Timeout: 30
+      MemorySize: 256
+      Code:
+        S3Bucket: !Ref ArtifactBucketName
+        S3Key: !Ref ApiCodeKey
+      Environment:
+        Variables:
+          ARTIFACT_BUCKET: !Ref ArtifactBucketName
+          JOBS_TABLE: !Ref JobsTableName
+          ORCHESTRATOR_ARN: !Ref OptimizerStateMachine
+
+  HostedWorkerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: lambda-fusion-hosted-worker
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !Ref OptimizerRoleArn
+      Timeout: 60
+      MemorySize: 512
+      Code:
+        S3Bucket: !Ref ArtifactBucketName
+        S3Key: !Ref WorkerCodeKey
+      Environment:
+        Variables:
+          ARTIFACT_BUCKET: !Ref ArtifactBucketName
+          JOBS_TABLE: !Ref JobsTableName
+
+  OptimizerStateMachine:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: lambda-fusion-hosted-orchestrator
+      StateMachineType: STANDARD
+      RoleArn: !Ref OrchestratorRoleArn
+      Definition:
+        StartAt: Analyze
+        States:
+          Analyze:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: !GetAtt HostedWorkerFunction.Arn
+              Payload:
+                action: ANALYZE
+                jobId.$: $.jobId
+            OutputPath: $.Payload
+            Next: WaitForApproval
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.failure
+                Next: MarkFailed
+          WaitForApproval:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke.waitForTaskToken
+            Parameters:
+              FunctionName: !GetAtt HostedWorkerFunction.Arn
+              Payload:
+                action: WAIT_FOR_APPROVAL
+                jobId.$: $.jobId
+                taskToken.$: $$.Task.Token
+            ResultPath: $.approval
+            Next: ApprovalDecision
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.failure
+                Next: MarkFailed
+          ApprovalDecision:
+            Type: Choice
+            Choices:
+              - Variable: $.approval.approved
+                BooleanEquals: true
+                Next: MarkCompleted
+            Default: MarkRejected
+          MarkCompleted:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: !GetAtt HostedWorkerFunction.Arn
+              Payload:
+                action: COMPLETE
+                jobId.$: $.jobId
+            OutputPath: $.Payload
+            End: true
+          MarkRejected:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: !GetAtt HostedWorkerFunction.Arn
+              Payload:
+                action: REJECT
+                jobId.$: $.jobId
+            OutputPath: $.Payload
+            End: true
+          MarkFailed:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: !GetAtt HostedWorkerFunction.Arn
+              Payload:
+                action: FAIL
+                jobId.$: $.jobId
+                error.$: States.JsonToString($.failure)
+            OutputPath: $.Payload
+            End: true
+
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: lambda-fusion-hosted-api
+      ProtocolType: HTTP
+
+  ApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt HostedApiFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  HealthRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /health
+      Target: !Sub integrations/${ApiIntegration}
+
+  CreateJobRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /jobs
+      Target: !Sub integrations/${ApiIntegration}
+
+  GetJobRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /jobs/{jobId}
+      Target: !Sub integrations/${ApiIntegration}
+
+  ApproveJobRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /jobs/{jobId}/approve
+      Target: !Sub integrations/${ApiIntegration}
+
+  RejectJobRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /jobs/{jobId}/reject
+      Target: !Sub integrations/${ApiIntegration}
+
+  DefaultStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: $default
+      AutoDeploy: true
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref HostedApiFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*
+
+Outputs:
+  ApiEndpoint:
+    Value: !GetAtt HttpApi.ApiEndpoint
+  ApiFunctionArn:
+    Value: !GetAtt HostedApiFunction.Arn
+  WorkerFunctionArn:
+    Value: !GetAtt HostedWorkerFunction.Arn
+  OrchestratorArn:
+    Value: !Ref OptimizerStateMachine

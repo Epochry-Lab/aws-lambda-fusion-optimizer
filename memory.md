@@ -1007,6 +1007,24 @@ State-machine cleanup can delete only the alias and state-machine ARNs recorded 
 
 Real Step Functions deployment needs a distinct execution role that trusts `states.amazonaws.com` and can invoke the required Lambda functions. The deployer identity needs read/create/version/alias/start/describe/delete permissions scoped to optimizer-created sandbox state machines. Exact plans must be reviewed before writes.
 
+## AWS-hosted optimizer MVP
+
+Status: implemented locally and packaged; AWS integration waits for the parallel resource handoff
+
+The hosted MVP adds:
+
+- An HTTP API Lambda for job submission, status, approval, and rejection.
+- S3 storage for workflow and plan JSON.
+- DynamoDB job state persistence.
+- A management Step Functions workflow with callback-token approval.
+- A worker Lambda for analysis and job-state transitions.
+- An importable CloudFormation template that references manually created bucket, table, and roles.
+- Deterministic hosted Lambda ZIP packages.
+
+The management workflow currently implements hosted submission, analysis, plan persistence, approval/rejection, completion, and failure status. The existing guarded CLI contains the full generation, AWS deployment, benchmark, Step Functions rewrite, rollback, and cleanup capabilities. Moving every one of those resource-changing phases into hosted workers is intentionally separated from this sandbox MVP because it requires broader hosted-role permissions and stronger production approval/audit controls.
+
+The exact parallel AWS Console setup and non-secret handoff values are documented in `AWS_HOSTED_MVP_SETUP.md`.
+
 ## First real Step Functions original-versus-optimized benchmark
 
 Status: complete
