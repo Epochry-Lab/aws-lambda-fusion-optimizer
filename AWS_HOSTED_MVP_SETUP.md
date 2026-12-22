@@ -320,3 +320,29 @@ ORCHESTRATOR_ROLE_ARN=arn:aws:iam::987673220977:role/lambda-fusion-hosted-orches
 ```
 
 No secret values should be included.
+
+#AWS CONFIGURATION
+AWS_REGION=us-east-1
+
+ARTIFACT_BUCKET=lambda-fusion-optimizer-artifacts-987673220977
+
+JOBS_TABLE_ARN=arn:aws:dynamodb:us-east-1:987673220977:table/LambdaFusionOptimizationJobs
+
+OPTIMIZER_ROLE_ARN=arn:aws:iam::987673220977:role/lambda-fusion-test-execution
+
+ORCHESTRATOR_ROLE_ARN=arn:aws:iam::987673220977:role/lambda-fusion-hosted-orchestrator-execution
+
+## Implementation Analysis and Work Completed
+
+During this phase, I focused on preparing the AWS environment required to support the hosted version of the Lambda Fusion Optimizer. The main objective was to establish the cloud resources and permissions needed for the application to store optimization artifacts, manage job information, and support communication between the different AWS services.
+
+I configured an S3 bucket to serve as the storage location for project artifacts. This provides a centralized place to keep the files generated or required during the optimization process.
+
+I also configured a DynamoDB table named `LambdaFusionOptimizationJobs` to maintain job-related information. This allows the application to keep track of optimization jobs and update their status as the workflow progresses.
+
+On the access-management side, I worked on the IAM configuration. I added the required permissions to the Lambda execution role so that the application can interact with the S3 bucket, access the DynamoDB table, and communicate with the orchestration services. I also prepared the Step Functions execution role and its Lambda invocation permissions to support communication with the worker functions.
+
+For deployment, I configured the deployer user's access so that the required AWS resources can be managed during setup. Administrator access was used temporarily to avoid permission-related interruptions during configuration and should be removed once deployment is complete and the required permissions have been verified.
+
+Overall, this work establishes the initial AWS infrastructure and access-control foundation for the hosted MVP. It moves the project beyond a locally configured implementation and prepares it for deployment and integration testing in AWS. The next important step is to connect the application components, verify that the services can communicate correctly, and test the complete optimization workflow using actual jobs.
+
