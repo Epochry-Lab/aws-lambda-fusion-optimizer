@@ -33,6 +33,7 @@ export interface HttpApiEvent {
   readonly requestContext?: { readonly http?: { readonly method?: string } };
   readonly rawPath?: string;
   readonly pathParameters?: Record<string, string | undefined>;
+  readonly headers?: Record<string, string | undefined>;
   readonly body?: string | null;
 }
 

@@ -297,6 +297,8 @@ The hosted API supports:
 
 The management workflow persists the submitted workflow, analyzes it, stores the plan, waits for a callback approval, and marks the job completed or rejected. See [AWS_HOSTED_MVP_SETUP.md](./AWS_HOSTED_MVP_SETUP.md) for the parallel AWS Console setup and integration values.
 
+All non-health API routes require the `x-fusion-api-key` header configured through the CloudFormation `ApiSecret` NoEcho parameter. Callback task tokens are stored internally in DynamoDB and are never returned by the public API.
+
 The current hosted MVP focuses on hosted analysis and approval orchestration. The existing guarded CLI remains the deployment/benchmark/cleanup engine for generated resources; connecting every deployment phase directly into the hosted management state machine is future production hardening.
 
 ## Examples

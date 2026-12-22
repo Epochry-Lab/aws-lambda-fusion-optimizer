@@ -5,7 +5,12 @@ import {
   StartExecutionCommand,
 } from "@aws-sdk/client-sfn";
 
-import { createJobSchema, type HttpApiEvent, type HttpResponse } from "./contracts";
+import {
+  createJobSchema,
+  type HttpApiEvent,
+  type HttpResponse,
+  type OptimizationJob,
+} from "./contracts";
 import { createHostedRepository, type HostedRepository } from "./repository";
 
 export interface HostedApiDependencies {
@@ -14,6 +19,7 @@ export interface HostedApiDependencies {
   readonly approveTask: (token: string, approved: boolean) => Promise<void>;
   readonly now: () => Date;
   readonly createJobId: () => string;
+  readonly apiSecret?: string;
 }
 
 export function createHostedApiHandler(dependencies: HostedApiDependencies) {
@@ -23,6 +29,10 @@ export function createHostedApiHandler(dependencies: HostedApiDependencies) {
       const path = event.rawPath ?? "";
       if (method === "GET" && path === "/health") {
         return response(200, { status: "ok" });
+      }
+      if (dependencies.apiSecret !== undefined
+        && event.headers?.["x-fusion-api-key"] !== dependencies.apiSecret) {
+        return response(401, { error: "Unauthorized" });
       }
       if (method === "POST" && path === "/jobs") {
         const request = createJobSchema.parse(parseBody(event.body));
@@ -39,17 +49,17 @@ export function createHostedApiHandler(dependencies: HostedApiDependencies) {
           minimumImprovementPercent: request.minimumImprovementPercent,
         });
         const executionArn = await dependencies.startExecution(jobId);
-        const job = await dependencies.repository.updateJob(jobId, "SUBMITTED", {
+        const job = await dependencies.repository.patchJob(jobId, {
           executionArn,
         });
-        return response(202, job);
+        return response(202, publicJob(job));
       }
       const jobId = event.pathParameters?.jobId;
       if (method === "GET" && jobId !== undefined) {
         const job = await dependencies.repository.getJob(jobId);
         return job === undefined
           ? response(404, { error: "Job not found" })
-          : response(200, job);
+          : response(200, publicJob(job));
       }
       if (method === "POST" && jobId !== undefined
         && (path.endsWith("/approve") || path.endsWith("/reject"))) {
@@ -59,12 +69,15 @@ export function createHostedApiHandler(dependencies: HostedApiDependencies) {
           return response(409, { error: "Job is not waiting for approval" });
         }
         const approved = path.endsWith("/approve");
-        await dependencies.approveTask(job.taskToken, approved);
         const updated = await dependencies.repository.updateJob(
           jobId,
           approved ? "APPROVED" : "REJECTED",
         );
-        return response(200, updated);
+        await dependencies.approveTask(job.taskToken, approved);
+        await dependencies.repository.patchJob(jobId, {
+          taskToken: "CONSUMED",
+        });
+        return response(200, publicJob(updated));
       }
       return response(404, { error: "Route not found" });
     } catch (error) {
@@ -105,6 +118,7 @@ function defaultDependencies(): HostedApiDependencies {
     },
     now: () => new Date(),
     createJobId: () => randomUUID(),
+    apiSecret: required("API_SECRET"),
   };
 }
 
@@ -132,4 +146,9 @@ function required(name: string): string {
   const value = process.env[name];
   if (value === undefined || value === "") throw new Error(`${name} is required`);
   return value;
+}
+
+function publicJob(job: OptimizationJob): Omit<OptimizationJob, "taskToken"> {
+  const { taskToken: _taskToken, ...publicFields } = job;
+  return publicFields;
 }

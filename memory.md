@@ -1025,6 +1025,40 @@ The management workflow currently implements hosted submission, analysis, plan p
 
 The exact parallel AWS Console setup and non-secret handoff values are documented in `AWS_HOSTED_MVP_SETUP.md`.
 
+## First live AWS-hosted optimizer deployment
+
+Status: complete and retained for demonstration
+
+The hosted MVP was deployed successfully in the sandbox account using imported private/versioned S3 storage, an on-demand DynamoDB jobs table, existing Lambda and Step Functions execution roles, two hosted Node.js 22 arm64 Lambdas, one STANDARD management state machine, and one HTTP API.
+
+Live verification covered:
+
+- Public health endpoint.
+- Unauthorized job access returning HTTP 401.
+- Authorized workflow submission.
+- Workflow and plan persistence in encrypted/versioned S3 objects.
+- Job persistence in DynamoDB.
+- Management workflow reaching callback-token approval.
+- Approval resuming execution to `COMPLETED`.
+- Rejection resuming execution to `REJECTED`.
+- CloudWatch Lambda log groups and successful Step Functions execution history.
+
+### Security issue found and fixed during live testing
+
+The first live job status response exposed the internal Step Functions callback task token. The API was immediately hardened before final verification:
+
+- Callback tokens are redacted from every public job response.
+- All non-health routes require a generated shared API secret in the `x-fusion-api-key` header.
+- The API secret is a CloudFormation `NoEcho` parameter and remains in ignored local storage for the sandbox demo.
+- Stored tokens are marked consumed after approval/rejection.
+- Lambda deployment packages use exact S3 object version IDs so stack updates cannot silently reuse stale code.
+
+After redeployment, unauthorized access was rejected, authorized approve/reject flows completed, and no public response contained a callback token.
+
+### Hosted MVP boundary
+
+The hosted management workflow provides submit, analyze, persist, approve/reject, complete, and fail orchestration. Existing guarded CLI modules remain the full deployment, benchmark, rollback, and cleanup engine. Directly moving all resource-changing optimizer phases into hosted workers remains production hardening because it requires broader hosted-role permissions, stronger identity-based approval, and detailed audit controls.
+
 ## First real Step Functions original-versus-optimized benchmark
 
 Status: complete

@@ -10,6 +10,9 @@ generated/*.state-machine-plan.json
 generated/*.state-machine-manifest.json
 generated/*.manifest.json
 generated/*.state-machine-benchmark.json
+generated/hosted-api-secret.txt
+generated/hosted-job-request.json
+generated/unauthorized-response.json
 coverage/
 *.log
 .env

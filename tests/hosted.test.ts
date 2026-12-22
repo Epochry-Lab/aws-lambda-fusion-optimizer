@@ -31,6 +31,17 @@ function memoryRepository(): HostedRepository & {
       jobs.set(jobId, updated);
       return updated;
     },
+    patchJob: async (jobId, updates) => {
+      const current = jobs.get(jobId);
+      if (current === undefined) throw new Error("missing job");
+      const updated = {
+        ...current,
+        ...updates,
+        updatedAt: "2026-01-01T00:00:01.000Z",
+      } as OptimizationJob;
+      jobs.set(jobId, updated);
+      return updated;
+    },
   };
 }
 
@@ -55,11 +66,13 @@ describe("hosted optimizer MVP", () => {
       },
       now: () => new Date("2026-01-01T00:00:00.000Z"),
       createJobId: () => "job-1",
+      apiSecret: "test-secret",
     });
 
     const submitted = await handler({
       requestContext: { http: { method: "POST" } },
       rawPath: "/jobs",
+      headers: { "x-fusion-api-key": "test-secret" },
       body: JSON.stringify({ workflow, minimumImprovementPercent: 10 }),
     });
     expect(submitted.statusCode).toBe(202);
@@ -73,9 +86,27 @@ describe("hosted optimizer MVP", () => {
       requestContext: { http: { method: "POST" } },
       rawPath: "/jobs/job-1/approve",
       pathParameters: { jobId: "job-1" },
+      headers: { "x-fusion-api-key": "test-secret" },
     });
     expect(approved.statusCode).toBe(200);
     expect(approvals).toEqual([{ token: "token-1", approved: true }]);
+    expect(approved.body).not.toContain("token-1");
+  });
+
+  it("requires the shared secret on non-health routes", async () => {
+    const handler = createHostedApiHandler({
+      repository: memoryRepository(),
+      startExecution: async () => "execution",
+      approveTask: async () => undefined,
+      now: () => new Date(),
+      createJobId: () => "job",
+      apiSecret: "secret",
+    });
+    await expect(handler({
+      requestContext: { http: { method: "GET" } },
+      rawPath: "/jobs/job",
+      pathParameters: { jobId: "job" },
+    })).resolves.toMatchObject({ statusCode: 401 });
   });
 
   it("analyzes a job and saves its fusion plan", async () => {

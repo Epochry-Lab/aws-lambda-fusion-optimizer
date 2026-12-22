@@ -19,6 +19,10 @@ export interface HostedRepository {
     status: JobStatus,
     updates?: Partial<OptimizationJob>,
   ) => Promise<OptimizationJob>;
+  readonly patchJob: (
+    jobId: string,
+    updates: Partial<OptimizationJob>,
+  ) => Promise<OptimizationJob>;
 }
 
 export function createHostedRepository(options: {
@@ -78,6 +82,27 @@ export function createHostedRepository(options: {
       const sets = ["#status = :status", "#updatedAt = :updatedAt"];
       for (const [key, value] of Object.entries(updates)) {
         if (value === undefined || key === "jobId") continue;
+        names[`#${key}`] = key;
+        values[`:${key}`] = value;
+        sets.push(`#${key} = :${key}`);
+      }
+      const response = await document.send(new UpdateCommand({
+        TableName: options.tableName,
+        Key: { jobId },
+        UpdateExpression: `SET ${sets.join(", ")}`,
+        ExpressionAttributeNames: names,
+        ExpressionAttributeValues: values,
+        ReturnValues: "ALL_NEW",
+      }));
+      return response.Attributes as OptimizationJob;
+    },
+    patchJob: async (jobId, updates) => {
+      const now = new Date().toISOString();
+      const names: Record<string, string> = { "#updatedAt": "updatedAt" };
+      const values: Record<string, unknown> = { ":updatedAt": now };
+      const sets = ["#updatedAt = :updatedAt"];
+      for (const [key, value] of Object.entries(updates)) {
+        if (value === undefined || key === "jobId" || key === "status") continue;
         names[`#${key}`] = key;
         values[`:${key}`] = value;
         sets.push(`#${key} = :${key}`);
