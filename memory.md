@@ -1071,6 +1071,12 @@ The hosted approval path was extended and verified in AWS. Each approved job use
 
 Dashboard cleanup deletes only the stored job-specific Lambda name, its CloudWatch log group, and the job's S3 workflow/plan/report objects. The three original demonstration Lambdas remain read-only and untouched. A live approve/deploy/cleanup test completed successfully.
 
+### Hosted management dashboard upgrade
+
+The dashboard now includes protected Lambda inventory, recent-job history, a visual ordered workflow builder, synchronized JSON editing, job detail navigation, candidate metrics, approval/rejection, deployment details, report viewing, and exact cleanup. The inventory excludes the hosted API/worker functions and displays runtime, architecture, memory, timeout, and ARN metadata.
+
+Because the hosted MVP uses one reviewed prebuilt fused ZIP, deployment is allowlisted to the three demonstrated original functions in order. Arbitrary workflows remain analyzable, but incompatible plans are refused at deployment. Live verification confirmed inventory, job listing, builder-compatible submission, deployment report persistence, job-specific Lambda creation, cleanup, and preservation of original Lambdas.
+
 ### Hosted MVP boundary
 
 The hosted management workflow provides submit, analyze, persist, approve/reject, complete, and fail orchestration. Existing guarded CLI modules remain the full deployment, benchmark, rollback, and cleanup engine. Directly moving all resource-changing optimizer phases into hosted workers remains production hardening because it requires broader hosted-role permissions, stronger identity-based approval, and detailed audit controls.

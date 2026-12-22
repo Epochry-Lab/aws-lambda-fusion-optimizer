@@ -173,15 +173,18 @@ Do not commit or share this value.
 Dashboard workflow:
 
 1. Enter and save the API secret.
-2. Load the example or paste workflow JSON.
-3. Select minimum improvement percentage.
-4. Submit the job.
-5. Poll until `WAITING_FOR_APPROVAL`.
-6. Review candidates and metrics.
-7. Approve or reject.
-8. On approval, watch `DEPLOYING` and then `COMPLETED`.
-9. Review the job-specific Lambda name, ARN, version, and artifact hash.
-10. Clean the job to delete that fused Lambda, its log group, and job artifacts.
+2. Review the Lambda inventory and add functions to the visual builder.
+3. Reorder steps and adjust IDs/execution-time estimates.
+4. Synchronize the builder with the JSON editor, or paste custom workflow JSON.
+5. Select minimum improvement percentage and submit the job.
+6. Use the recent-job list to open and poll the job.
+7. Review candidates and metrics.
+8. Approve or reject.
+9. On approval, watch `DEPLOYING` and then `COMPLETED`.
+10. Review the job-specific Lambda name, ARN, version, artifact hash, and deployment report.
+11. Clean the job to delete that fused Lambda, its log group, and job artifacts.
+
+The hosted deployment worker currently permits real deployment only for the reviewed demo chain. Other Lambda combinations can be analyzed but will fail the deployment compatibility check instead of receiving an incompatible artifact.
 
 ## 10. Hosted packaging/deployment
 

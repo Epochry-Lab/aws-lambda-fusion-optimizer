@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   DeleteFunctionCommand,
   LambdaClient,
+  ListFunctionsCommand,
 } from "@aws-sdk/client-lambda";
 import {
   CloudWatchLogsClient,
@@ -32,6 +33,15 @@ export interface HostedApiDependencies {
   readonly apiSecret?: string;
   readonly deleteFunction?: (functionName: string) => Promise<void>;
   readonly deleteLogGroup?: (functionName: string) => Promise<void>;
+  readonly listLambdas?: () => Promise<readonly {
+    functionName: string;
+    functionArn: string;
+    runtime?: string;
+    architecture?: string;
+    memoryMb?: number;
+    timeoutSeconds?: number;
+    lastModified?: string;
+  }[]>;
 }
 
 export function createHostedApiHandler(dependencies: HostedApiDependencies) {
@@ -72,6 +82,17 @@ export function createHostedApiHandler(dependencies: HostedApiDependencies) {
           executionArn,
         });
         return response(202, publicJob(job));
+      }
+      if (method === "GET" && path === "/lambdas") {
+        if (dependencies.listLambdas === undefined) {
+          throw new Error("Lambda inventory is not configured");
+        }
+        return response(200, { functions: await dependencies.listLambdas() });
+      }
+      if (method === "GET" && path === "/jobs") {
+        return response(200, {
+          jobs: (await dependencies.repository.listJobs(100)).map(publicJob),
+        });
       }
       const jobId = event.pathParameters?.jobId;
       if (method === "GET" && jobId !== undefined) {
@@ -184,6 +205,43 @@ function defaultDependencies(): HostedApiDependencies {
       } catch (error) {
         if (!(error instanceof LogGroupNotFoundException)) throw error;
       }
+    },
+    listLambdas: async () => {
+      const functions: Array<{
+        functionName: string;
+        functionArn: string;
+        runtime?: string;
+        architecture?: string;
+        memoryMb?: number;
+        timeoutSeconds?: number;
+        lastModified?: string;
+      }> = [];
+      let marker: string | undefined;
+      do {
+        const result = await lambda.send(new ListFunctionsCommand({
+          ...(marker === undefined ? {} : { Marker: marker }),
+          MaxItems: 50,
+        }));
+        for (const item of result.Functions ?? []) {
+          if (item.FunctionName === undefined || item.FunctionArn === undefined) continue;
+          if (item.FunctionName.startsWith("lambda-fusion-hosted-")) continue;
+          functions.push({
+            functionName: item.FunctionName,
+            functionArn: item.FunctionArn,
+            ...(item.Runtime === undefined ? {} : { runtime: item.Runtime }),
+            ...(item.Architectures?.[0] === undefined
+              ? {}
+              : { architecture: item.Architectures[0] }),
+            ...(item.MemorySize === undefined ? {} : { memoryMb: item.MemorySize }),
+            ...(item.Timeout === undefined ? {} : { timeoutSeconds: item.Timeout }),
+            ...(item.LastModified === undefined ? {} : { lastModified: item.LastModified }),
+          });
+        }
+        marker = result.NextMarker;
+      } while (marker !== undefined);
+      return functions.sort((left, right) =>
+        left.functionName.localeCompare(right.functionName),
+      );
     },
   };
 }

@@ -9,6 +9,7 @@ import {
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
+  ScanCommand,
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 
@@ -21,6 +22,7 @@ export interface HostedRepository {
   readonly deleteObject: (key: string) => Promise<void>;
   readonly putJob: (job: OptimizationJob) => Promise<void>;
   readonly getJob: (jobId: string) => Promise<OptimizationJob | undefined>;
+  readonly listJobs: (limit: number) => Promise<readonly OptimizationJob[]>;
   readonly updateJob: (
     jobId: string,
     status: JobStatus,
@@ -89,6 +91,14 @@ export function createHostedRepository(options: {
         ConsistentRead: true,
       }));
       return response.Item as OptimizationJob | undefined;
+    },
+    listJobs: async (limit) => {
+      const response = await document.send(new ScanCommand({
+        TableName: options.tableName,
+        Limit: limit,
+      }));
+      return (response.Items as OptimizationJob[] | undefined ?? [])
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
     },
     updateJob: async (jobId, status, updates = {}) => {
       const now = new Date().toISOString();

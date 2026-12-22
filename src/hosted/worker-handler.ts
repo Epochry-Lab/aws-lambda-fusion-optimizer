@@ -36,6 +36,7 @@ export function createHostedWorkerHandler(
     readonly client: HostedDeploymentClient;
     readonly artifactKey: string;
     readonly expectedArtifactSha256: string;
+    readonly compatibleFunctions: readonly string[];
   },
 ) {
   return async (event: WorkerEvent): Promise<OptimizationJob> => {
@@ -64,10 +65,24 @@ export function createHostedWorkerHandler(
         const plan = job.planKey === undefined
           ? undefined
           : await repository.getJson(job.planKey) as {
-            fusionGroups?: readonly unknown[];
+            fusionGroups?: readonly {
+              functions?: readonly string[];
+              proposedFunctionName?: string;
+              estimatedSavingsMs?: number;
+              estimatedImprovementPercent?: number;
+            }[];
           };
         if (plan?.fusionGroups === undefined || plan.fusionGroups.length === 0) {
           throw new Error("Approved job has no accepted fusion group");
+        }
+        if (plan.fusionGroups.length !== 1
+          || !equalStrings(
+            plan.fusionGroups[0]?.functions ?? [],
+            deployment.compatibleFunctions,
+          )) {
+          throw new Error(
+            "Selected workflow is not compatible with the reviewed hosted fused artifact",
+          );
         }
         await repository.updateJob(event.jobId, "DEPLOYING");
         const zip = await repository.getBytes(deployment.artifactKey);
@@ -78,11 +93,26 @@ export function createHostedWorkerHandler(
         const functionName = createJobFunctionName(event.jobId);
         const created = await deployment.client.createFunction(functionName, zip);
         await deployment.client.waitUntilActive(functionName);
+        const group = plan.fusionGroups[0]!;
+        const reportKey = `jobs/${job.jobId}/report.json`;
+        await repository.putJson(reportKey, {
+          jobId: job.jobId,
+          deployedAt: new Date().toISOString(),
+          functionName,
+          functionArn: created.arn,
+          version: created.version,
+          artifactSha256: actualHash,
+          sourceFunctions: group.functions,
+          estimatedSavingsMs: group.estimatedSavingsMs,
+          estimatedImprovementPercent: group.estimatedImprovementPercent,
+          state: "Active",
+        });
         return repository.updateJob(event.jobId, "DEPLOYED", {
           deployedFunctionName: functionName,
           deployedFunctionArn: created.arn,
           deployedFunctionVersion: created.version,
           deployedArtifactSha256: actualHash,
+          reportKey,
         });
       }
       case "COMPLETE":
@@ -116,6 +146,10 @@ export const handler = async (event: WorkerEvent): Promise<OptimizationJob> => {
   cachedHandler ??= createHostedWorkerHandler(repository, {
     artifactKey: required("FUSED_ARTIFACT_KEY"),
     expectedArtifactSha256: required("FUSED_ARTIFACT_SHA256"),
+    compatibleFunctions: required("FUSED_COMPATIBLE_FUNCTIONS")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
     client: {
       createFunction: async (functionName, zip) => {
         const response = await lambda.send(new CreateFunctionCommand({
@@ -149,6 +183,14 @@ export function createJobFunctionName(jobId: string): string {
   return `lambda-fusion-job-${jobId}`
     .replace(/[^A-Za-z0-9-_]/g, "-")
     .slice(0, 64);
+}
+
+function equalStrings(
+  left: readonly string[],
+  right: readonly string[],
+): boolean {
+  return left.length === right.length
+    && left.every((value, index) => value === right[index]);
 }
 
 function required(name: string): string {

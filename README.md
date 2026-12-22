@@ -292,10 +292,15 @@ hosted-mvp.yaml
 The hosted API supports:
 
 - `GET /health`
+- `GET /lambdas`
+- `GET /jobs`
 - `POST /jobs`
 - `GET /jobs/{jobId}`
+- `GET /jobs/{jobId}/plan`
+- `GET /jobs/{jobId}/report`
 - `POST /jobs/{jobId}/approve`
 - `POST /jobs/{jobId}/reject`
+- `DELETE /jobs/{jobId}`
 
 The management workflow persists the submitted workflow, analyzes it, stores the plan, waits for a callback approval, and marks the job completed or rejected. See [AWS_HOSTED_MVP_SETUP.md](./AWS_HOSTED_MVP_SETUP.md) for the parallel AWS Console setup and integration values.
 
@@ -305,14 +310,19 @@ The existing guarded CLI remains the complete generic deployment, benchmark, Ste
 
 ### Hosted dashboard
 
-The API root serves a responsive dashboard for:
+The API root serves a responsive management dashboard for:
 
-- Submitting workflow JSON.
-- Polling job status.
+- Viewing and filtering Lambda functions in the AWS account.
+- Building an ordered workflow visually by selecting Lambda functions.
+- Editing step IDs, execution-time estimates, order, and generated JSON.
+- Submitting raw workflow JSON or builder-generated JSON.
+- Viewing recent jobs and opening job details.
 - Viewing fusion candidates and estimated savings.
 - Approving or rejecting plans.
-- Viewing stored benchmark reports when available.
-- Cleaning job workflow/plan/report S3 artifacts.
+- Viewing deployment name, ARN, published version, artifact hash, and report.
+- Cleaning the job-specific fused Lambda, log group, and S3 artifacts.
+
+The hosted demo artifact is compatible only with the reviewed three-function demo chain. Other workflows can be analyzed, but incompatible plans are refused at deployment rather than receiving the wrong prebuilt artifact.
 
 Enter the locally stored API secret in the dashboard before using protected actions. The secret is kept in browser local storage for this sandbox demo; use Cognito/JWT or IAM authorization for production.
 

@@ -32,6 +32,12 @@ Parameters:
     Type: String
   FusedLambdaRoleArn:
     Type: String
+  FusedCompatibleFunctions:
+    Type: String
+    Default: validate-order,charge-payment,send-receipt
+  HostedRevision:
+    Type: String
+    Default: initial
 
 Resources:
   HostedApiFunction:
@@ -54,6 +60,7 @@ Resources:
           JOBS_TABLE: !Ref JobsTableName
           ORCHESTRATOR_ARN: !Ref OptimizerStateMachine
           API_SECRET: !Ref ApiSecret
+          HOSTED_REVISION: !Ref HostedRevision
 
   HostedWorkerFunction:
     Type: AWS::Lambda::Function
@@ -76,6 +83,8 @@ Resources:
           FUSED_ARTIFACT_KEY: !Ref FusedArtifactKey
           FUSED_ARTIFACT_SHA256: !Ref FusedArtifactSha256
           FUSED_LAMBDA_ROLE_ARN: !Ref FusedLambdaRoleArn
+          FUSED_COMPATIBLE_FUNCTIONS: !Ref FusedCompatibleFunctions
+          HOSTED_REVISION: !Ref HostedRevision
 
   OptimizerStateMachine:
     Type: AWS::StepFunctions::StateMachine
@@ -201,6 +210,20 @@ Resources:
     Properties:
       ApiId: !Ref HttpApi
       RouteKey: POST /jobs
+      Target: !Sub integrations/${ApiIntegration}
+
+  ListJobsRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /jobs
+      Target: !Sub integrations/${ApiIntegration}
+
+  ListLambdasRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /lambdas
       Target: !Sub integrations/${ApiIntegration}
 
   GetJobRoute:

@@ -13,6 +13,7 @@ generated/*.state-machine-benchmark.json
 generated/hosted-api-secret.txt
 generated/hosted-fused-sha256.txt
 generated/hosted-job-request.json
+generated/management-job-request.json
 generated/unauthorized-response.json
 generated/dashboard-plan-response.json
 coverage/

@@ -26,6 +26,7 @@ function memoryRepository(): HostedRepository & {
     deleteObject: async (key) => { json.delete(key); },
     putJob: async (job) => { jobs.set(job.jobId, job); },
     getJob: async (jobId) => jobs.get(jobId),
+    listJobs: async (limit) => [...jobs.values()].slice(0, limit),
     updateJob: async (jobId, status, updates = {}) => {
       const current = jobs.get(jobId);
       if (current === undefined) throw new Error("missing job");
@@ -194,7 +195,13 @@ describe("hosted optimizer MVP", () => {
     const { createHash } = await import("node:crypto");
     const hash = createHash("sha256").update(artifact).digest("hex");
     await repository.putJson("hosted/fused-demo.zip", artifact);
-    await repository.putJson("jobs/job/plan.json", { fusionGroups: [{}] });
+    await repository.putJson("jobs/job/plan.json", {
+      fusionGroups: [{
+        functions: ["a", "b"],
+        estimatedSavingsMs: 100,
+        estimatedImprovementPercent: 50,
+      }],
+    });
     await repository.putJob({
       jobId: "job",
       status: "APPROVED",
@@ -204,6 +211,7 @@ describe("hosted optimizer MVP", () => {
       planKey: "jobs/job/plan.json",
       minimumImprovementPercent: 0,
     });
+
     const createFunction = jest.fn(async () => ({
       arn: "arn:aws:lambda:us-east-1:123:function:lambda-fusion-job-job",
       version: "1",
@@ -212,6 +220,7 @@ describe("hosted optimizer MVP", () => {
     const worker = createHostedWorkerHandler(repository, {
       artifactKey: "hosted/fused-demo.zip",
       expectedArtifactSha256: hash,
+      compatibleFunctions: ["a", "b"],
       client: { createFunction, waitUntilActive },
     });
     await expect(worker({ action: "DEPLOY", jobId: "job" }))
@@ -225,6 +234,78 @@ describe("hosted optimizer MVP", () => {
       artifact,
     );
     expect(waitUntilActive).toHaveBeenCalledWith("lambda-fusion-job-job");
+    expect(repository.json.get("jobs/job/report.json")).toMatchObject({
+      functionName: "lambda-fusion-job-job",
+      state: "Active",
+    });
+  });
+
+  it("rejects deployment for a workflow incompatible with the reviewed artifact", async () => {
+    const repository = memoryRepository();
+    const artifact = new TextEncoder().encode("artifact");
+    const { createHash } = await import("node:crypto");
+    const hash = createHash("sha256").update(artifact).digest("hex");
+    await repository.putJson("hosted/fused-demo.zip", artifact);
+    await repository.putJson("jobs/job/plan.json", {
+      fusionGroups: [{ functions: ["different-function"] }],
+    });
+    await repository.putJob({
+      jobId: "job",
+      status: "APPROVED",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      workflowKey: "jobs/job/workflow.json",
+      planKey: "jobs/job/plan.json",
+      minimumImprovementPercent: 0,
+    });
+    const worker = createHostedWorkerHandler(repository, {
+      artifactKey: "hosted/fused-demo.zip",
+      expectedArtifactSha256: hash,
+      compatibleFunctions: ["validate-order", "charge-payment", "send-receipt"],
+      client: {
+        createFunction: async () => ({ arn: "arn", version: "1" }),
+        waitUntilActive: async () => undefined,
+      },
+    });
+    await expect(worker({ action: "DEPLOY", jobId: "job" }))
+      .rejects.toThrow("not compatible with the reviewed hosted fused artifact");
+  });
+
+  it("lists Lambda inventory and recent jobs", async () => {
+    const repository = memoryRepository();
+    await repository.putJob({
+      jobId: "job",
+      status: "COMPLETED",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      workflowKey: "jobs/job/workflow.json",
+      minimumImprovementPercent: 0,
+    });
+    const handler = createHostedApiHandler({
+      repository,
+      startExecution: async () => "execution",
+      approveTask: async () => undefined,
+      now: () => new Date(),
+      createJobId: () => "job",
+      apiSecret: "secret",
+      listLambdas: async () => [{
+        functionName: "validate-order",
+        functionArn: "arn:validate",
+      }],
+    });
+    const headers = { "x-fusion-api-key": "secret" };
+    const lambdas = await handler({
+      requestContext: { http: { method: "GET" } },
+      rawPath: "/lambdas",
+      headers,
+    });
+    expect(JSON.parse(lambdas.body).functions).toHaveLength(1);
+    const jobs = await handler({
+      requestContext: { http: { method: "GET" } },
+      rawPath: "/jobs",
+      headers,
+    });
+    expect(JSON.parse(jobs.body).jobs).toHaveLength(1);
   });
 
   it("defines a connected importable CloudFormation template", async () => {
@@ -239,5 +320,7 @@ describe("hosted optimizer MVP", () => {
     expect(template).toContain("Type: AWS::StepFunctions::StateMachine");
     expect(template).toContain("Type: AWS::ApiGatewayV2::Api");
     expect(template).toContain("ApiEndpoint:");
+    expect(template).toContain("GET /lambdas");
+    expect(template).toContain("GET /jobs");
   });
 });
