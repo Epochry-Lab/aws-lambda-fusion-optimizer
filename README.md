@@ -253,7 +253,7 @@ Analyze a local Amazon States Language definition:
 npm run dev -- analyze-state-machine examples\step-functions-sequential.json
 ```
 
-Apply reviewed rewrites and save a deterministic definition/hash:
+Apply reviewed rewrites and save them:
 
 ```powershell
 npm run dev -- rewrite-state-machine examples\step-functions-sequential.json `
