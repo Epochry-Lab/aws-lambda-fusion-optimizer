@@ -8,6 +8,7 @@ generated/*.deployment-plan.json
 generated/*.state-machine.json
 generated/*.state-machine-plan.json
 generated/*.state-machine-manifest.json
+generated/*.manifest.json
 generated/*.state-machine-benchmark.json
 coverage/
 *.log
