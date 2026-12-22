@@ -1007,6 +1007,37 @@ State-machine cleanup can delete only the alias and state-machine ARNs recorded 
 
 Real Step Functions deployment needs a distinct execution role that trusts `states.amazonaws.com` and can invoke the required Lambda functions. The deployer identity needs read/create/version/alias/start/describe/delete permissions scoped to optimizer-created sandbox state machines. Exact plans must be reviewed before writes.
 
+## First real Step Functions original-versus-optimized benchmark
+
+Status: complete
+
+The sandbox test created four reviewed Lambda version-2 resources, then created two separate STANDARD state machines. Each state machine published version 1 and exposed a `TEST` alias:
+
+- Original state machine: three version-pinned Lambda Task states.
+- Optimized state machine: one version-pinned fused Lambda Task state.
+
+Five executions per alias completed with exactly equivalent outputs.
+
+Observed Step Functions execution results:
+
+- Original median duration: 550 ms.
+- Optimized median duration: 207 ms.
+- Median saving: 343 ms.
+- Median improvement: 62.36%.
+- Original estimated transitions per execution: 3.
+- Optimized estimated transitions per execution: 1.
+- Estimated Standard Workflow transition cost per 1,000 executions: $0.075 original versus $0.025 optimized, a $0.05 estimate saving.
+
+The detailed sandbox report is stored in ignored `generated/step-functions.state-machine-benchmark.json`. Cost values are estimates based on the configured transition-price assumption, not billing records.
+
+### Version correction during deployment
+
+Recreated Lambda names received published version 2 rather than version 1. The deployment correctly stopped before creating state machines with stale ARNs, regenerated both definitions with version-2 Lambda ARNs, produced new definition hashes, requested renewed approval, and only then created the state machines.
+
+### Manifest-only cleanup
+
+The selected cleanup safeguard was exact manifest membership, not resource tags. State-machine creation therefore avoids requiring `states:TagResource`. Cleanup deleted the two exact alias/state-machine ARN pairs from their manifests and the four exact Lambda names from the Lambda manifest. Matching CloudWatch log groups were also deleted. Final read-only verification confirmed no project Lambda or Step Functions resources remained.
+
 ## First successful live output-equivalence check
 
 Status: complete

@@ -377,31 +377,32 @@ export function createProgram(
           expectedDefinitionSha256: options.expectedDefinitionSha256,
         });
 
+        dependencies.writeOutput(JSON.stringify({ deleted: true }, null, 2));
+      } catch (error) {
+        dependencies.writeError(getErrorMessage(error));
+        process.exitCode = 1;
+      }
+    });
+
   program
-        .command("cleanup-lambdas")
-        .description("Delete only Lambda names listed in an exact saved manifest")
-        .argument("<manifest-file>", "saved Lambda cleanup manifest JSON")
-        .option("--approve-delete", "approve deleting listed Lambdas", false)
-        .action(async (
-          manifestFile: string,
-          options: { approveDelete: boolean },
-        ) => {
-          try {
-            const manifest = JSON.parse(
-              await readFile(manifestFile, "utf8"),
-            ) as LambdaCleanupManifest;
-            const cleanup = dependencies.cleanupLambdas
-              ?? ((savedManifest, approval) => cleanupLambdaManifest(
-                savedManifest,
-                approval,
-              ));
-            await cleanup(manifest, { approveDelete: options.approveDelete });
-            dependencies.writeOutput(JSON.stringify({ deleted: true }, null, 2));
-          } catch (error) {
-            dependencies.writeError(getErrorMessage(error));
-            process.exitCode = 1;
-          }
-        });
+    .command("cleanup-lambdas")
+    .description("Delete only Lambda names listed in an exact saved manifest")
+    .argument("<manifest-file>", "saved Lambda cleanup manifest JSON")
+    .option("--approve-delete", "approve deleting listed Lambdas", false)
+    .action(async (
+      manifestFile: string,
+      options: { approveDelete: boolean },
+    ) => {
+      try {
+        const manifest = JSON.parse(
+          await readFile(manifestFile, "utf8"),
+        ) as LambdaCleanupManifest;
+        const cleanup = dependencies.cleanupLambdas
+          ?? ((savedManifest, approval) => cleanupLambdaManifest(
+            savedManifest,
+            approval,
+          ));
+        await cleanup(manifest, { approveDelete: options.approveDelete });
         dependencies.writeOutput(JSON.stringify({ deleted: true }, null, 2));
       } catch (error) {
         dependencies.writeError(getErrorMessage(error));

@@ -121,6 +121,7 @@ describe("optimize command", () => {
           nameAvailable: true,
         }),
       });
+
       const savedPlan = JSON.parse(await readFile(planFile, "utf8")) as {
         plan: { definitionSha256: string };
       };
@@ -188,6 +189,37 @@ describe("optimize command", () => {
         writeOutput: (message) => output.push(message),
         writeError: () => undefined,
         cleanupStateMachine: cleanup,
+      });
+      expect(cleanup).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("cleans exact Lambda manifest through the registered command", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "lambda-cleanup-cli-"));
+    const manifestFile = join(directory, "manifest.json");
+    await import("node:fs/promises").then(({ writeFile }) => writeFile(
+      manifestFile,
+      JSON.stringify({
+        schemaVersion: 1,
+        region: "us-east-1",
+        functions: [{
+          functionName: "checkout-fused",
+          zipSha256: "a".repeat(64),
+        }],
+      }),
+      "utf8",
+    ));
+    const cleanup = jest.fn(async () => undefined);
+    try {
+      await runCli([
+        "node", "lambda-fusion", "cleanup-lambdas", manifestFile,
+        "--approve-delete",
+      ], {
+        writeOutput: () => undefined,
+        writeError: () => undefined,
+        cleanupLambdas: cleanup,
       });
       expect(cleanup).toHaveBeenCalledTimes(1);
     } finally {

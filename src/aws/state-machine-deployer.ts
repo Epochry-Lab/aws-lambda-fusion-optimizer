@@ -388,10 +388,6 @@ function createStateMachineClients(region: string): StateMachineClients {
         type: "STANDARD",
         publish: true,
         versionDescription: `Definition SHA-256: ${plan.definitionSha256}`,
-        tags: [
-          { key: "CreatedBy", value: "aws-lambda-fusion-optimizer" },
-          { key: "DefinitionSha256", value: plan.definitionSha256 },
-        ],
       }));
       return {
         stateMachineArn: response.stateMachineArn,
